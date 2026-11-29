@@ -17,6 +17,7 @@ Required API contract:
 
 from typing import List, Dict, Any, Tuple, Optional
 import time
+import requests
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -28,9 +29,31 @@ from ui.styles import CURRENCIES, format_country, format_context
 # CURRENCY CONVERSION & FORMATTING
 # -----------------------------------------------------------------------------
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_live_rates() -> Dict[str, float]:
+    """
+    Fetches live USD-based exchange rates from open.er-api.com (cached for 1 hour).
+    Returns an empty dict on network/API failure so static fallback rates are used.
+    """
+    try:
+        resp = requests.get("https://open.er-api.com/v6/latest/USD", timeout=4)
+        if resp.status_code == 200:
+            payload = resp.json()
+            if payload.get("result") == "success" and isinstance(payload.get("rates"), dict):
+                return payload["rates"]
+    except Exception:
+        pass
+    return {}
+
+
 def get_currency_info(currency: str = "USD ($)") -> Dict[str, Any]:
-    """Returns currency metadata (symbol, exchange rate, ISO code, display name)."""
-    return CURRENCIES.get(currency, CURRENCIES["USD ($)"])
+    """Returns currency metadata (symbol, live or fallback exchange rate, ISO code, display name)."""
+    base = dict(CURRENCIES.get(currency, CURRENCIES["USD ($)"]))
+    live_rates = fetch_live_rates()
+    code = base.get("code", "USD")
+    if code in live_rates and isinstance(live_rates[code], (int, float)) and live_rates[code] > 0:
+        base["rate"] = float(live_rates[code])
+    return base
 
 
 def convert_price(value: Optional[float], currency: str = "USD ($)") -> Optional[float]:
