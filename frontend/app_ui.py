@@ -2515,28 +2515,6 @@ def page_admin():
         t_counts = auth.get_table_counts_admin()
         df_tc = pd.DataFrame([{"Table": k, "Rows": v} for k, v in t_counts.items()])
         st.dataframe(df_tc, use_container_width=True, hide_index=True)
-    with tab_users:
-        st.markdown("#### System Cache & Search Index Controls")
-        d1, d2 = st.columns(2)
-        with d1:
-            if st.button("Clear Query Cache", use_container_width=True, key="adm_flush_cache_btn"):
-                from backend.services.dsa_manager import dsa_manager
-                dsa_manager.cache_clear()
-                st.success("Query cache cleared!")
-        with d2:
-            if st.button("Rebuild Search Index", use_container_width=True, key="adm_rebuild_dsa_btn"):
-                stats = auth.rebuild_dsa_indexes_admin()
-                st.success(f"Rebuilt search index ({stats['trie_entries']} entries, {stats['sorted_models']} models).")
-
-        st.markdown("#### Registered Users")
-        users_rows = auth.get_all_users_admin()
-        if users_rows:
-            st.dataframe(pd.DataFrame(users_rows), use_container_width=True, hide_index=True)
-
-        st.markdown("#### Database Table Row Counts (18 Tables)")
-        t_counts = auth.get_table_counts_admin()
-        df_tc = pd.DataFrame([{"Table": k, "Rows": v} for k, v in t_counts.items()])
-        st.dataframe(df_tc, use_container_width=True, hide_index=True)
 
     with tab_audit:
         st.markdown("#### Activity Analytics Dashboard")
