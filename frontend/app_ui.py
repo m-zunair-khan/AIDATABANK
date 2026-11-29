@@ -227,7 +227,7 @@ def render_recent_history_sidebar():
     recent_items = data.get_recent_views(st.session_state.session_id)
     if recent_items:
         with st.sidebar:
-            st.markdown("<div style='font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #A3A89C; margin-bottom: 8px;'>RECENT HISTORY (CIRCULAR QUEUE)</div>", unsafe_allow_html=True)
+            st.markdown("<div style='font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #A3A89C; margin-bottom: 8px;'>RECENTLY VIEWED</div>", unsafe_allow_html=True)
             seen_vids = set()
             unique_recent = []
             for item in recent_items:
@@ -298,7 +298,7 @@ def page_directory():
     if cur_q:
         auto_suggs = data.autocomplete_suggestions(cur_q, limit=5)
         if auto_suggs:
-            st.markdown("<small style='color: #A3A89C; font-weight: 500;'>Trie Autocomplete (Click to fill): </small>", unsafe_allow_html=True)
+            st.markdown("<small style='color: #A3A89C; font-weight: 500;'>Suggestions (Click to fill): </small>", unsafe_allow_html=True)
             sugg_cols = st.columns(min(len(auto_suggs), 5))
             for idx, s in enumerate(auto_suggs[:5]):
                 with sugg_cols[idx]:
@@ -453,16 +453,16 @@ def page_directory():
     with rc1:
         st.markdown(f"<span style='color: #A3A89C; font-size: 0.88rem; font-weight: 500;'>Showing <strong style='color: #EDEFE9;'>{len(catalog_models)}</strong> of <strong style='color: #EDEFE9;'>{total_models}</strong> models</span>", unsafe_allow_html=True)
     with rc2:
-        if st.button("Undo Filter (Stack)", key="dir_undo_btn", help="Undo last filter change using Stack DSA", use_container_width=True):
+        if st.button("Undo Filter", key="dir_undo_btn", help="Undo last filter change", use_container_width=True):
             popped = data.undo_filter_state(st.session_state.session_id)
             if popped:
                 st.session_state.active_filters = popped
                 st.session_state.search_counter += 1
                 st.session_state.filter_counter += 1
-                st.toast("Restored previous filter state from Stack.")
+                st.toast("Restored previous filter state.")
                 st.rerun()
             else:
-                st.toast("No previous filter states stored in Stack.")
+                st.toast("No previous filter states to undo.")
     with rc3:
         if st.session_state.view_mode == "Table":
             dir_t_mode = st.radio(
@@ -511,7 +511,7 @@ def page_directory():
             st.markdown(
                 f"<div style='display:flex; justify-content:space-between; align-items:center; margin-top:10px; margin-bottom:6px;'>"
                 f"<span style='font-size:0.75rem; font-weight:700; color:#C8F169; letter-spacing:0.06em; text-transform:uppercase;'>"
-                f"⚡ Direct Column DSA Sorting · Active: <strong style='color:#EDEFE9;'>{cur_s}</strong>"
+                f"⚡ Quick Sort · Active: <strong style='color:#EDEFE9;'>{cur_s}</strong>"
                 f"</span>"
                 f"</div>",
                 unsafe_allow_html=True
@@ -519,7 +519,7 @@ def page_directory():
             col_sort_row = st.columns([1.5, 1.5, 1.6, 1.6, 1.5, 1.4, 2.0])
             with col_sort_row[0]:
                 is_active = cur_s in ("Context: High to Low", "Context Window")
-                if st.button("Context ⬇ Top", key="btn_col_ctx_desc", help="Sort Context Window: Top to Low (Merge Sort)", use_container_width=True, type="primary" if is_active else "secondary"):
+                if st.button("Context ⬇ Top", key="btn_col_ctx_desc", help="Sort Context Window: High to Low", use_container_width=True, type="primary" if is_active else "secondary"):
                     st.session_state.active_filters["sort_by"] = "Context: High to Low"
                     st.session_state.filter_counter += 1
                     st.rerun()
@@ -555,14 +555,14 @@ def page_directory():
                     st.rerun()
             with col_sort_row[6]:
                 algo_choice = st.selectbox(
-                    "DSA Algorithm",
-                    ["Merge Sort (Stable)", "Quick Sort (Fast)"],
+                    "Sort Mode",
+                    ["Standard Sort (Stable)", "Fast Sort"],
                     index=0 if st.session_state.get("dsa_sort_algorithm", "merge") == "merge" else 1,
                     key=f"dsa_algo_sel_{st.session_state.filter_counter}",
                     label_visibility="collapsed",
-                    help="Switch between Python Merge Sort and Quick Sort DSA implementations"
+                    help="Choose sorting mode"
                 )
-                picked_algo = "merge" if "Merge" in algo_choice else "quick"
+                picked_algo = "merge" if "Standard" in algo_choice else "quick"
                 if picked_algo != st.session_state.get("dsa_sort_algorithm"):
                     st.session_state.dsa_sort_algorithm = picked_algo
                     st.rerun()
@@ -2418,17 +2418,17 @@ def page_admin():
                 st.rerun()
 
     with tab_users:
-        st.markdown("#### DSA & Cache Controls")
+        st.markdown("#### System Cache & Search Index Controls")
         d1, d2 = st.columns(2)
         with d1:
-            if st.button("Flush In-Memory HashTable Cache", use_container_width=True, key="adm_flush_cache_btn"):
+            if st.button("Clear Query Cache", use_container_width=True, key="adm_flush_cache_btn"):
                 from backend.services.dsa_manager import dsa_manager
                 dsa_manager.cache_clear()
-                st.success("HashTable query cache cleared!")
+                st.success("Query cache cleared!")
         with d2:
-            if st.button("Rebuild Trie & Sorted Index", use_container_width=True, key="adm_rebuild_dsa_btn"):
+            if st.button("Rebuild Search Index", use_container_width=True, key="adm_rebuild_dsa_btn"):
                 stats = auth.rebuild_dsa_indexes_admin()
-                st.success(f"Rebuilt Trie ({stats['trie_entries']} entries) & Sorted Index ({stats['sorted_models']} models).")
+                st.success(f"Rebuilt search index ({stats['trie_entries']} entries, {stats['sorted_models']} models).")
 
         st.markdown("#### Registered Users")
         users_rows = auth.get_all_users_admin()
