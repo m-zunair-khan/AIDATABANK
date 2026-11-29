@@ -78,6 +78,7 @@ class BackendService:
         return db.execute_query("""
             SELECT mv.version_id, mv.version_name, mv.release_date, mv.status,
                    mv.context_length, mv.max_output_tokens, mv.is_free, mv.has_free_tier,
+                   mv.input_modalities, mv.output_modalities,
                    mv.supports_tool_use, mv.supports_reasoning, mv.description,
                    mf.name AS family_name, p.name AS provider_name, p.headquarters_country,
                    ph.input_price_per_1m_tokens, ph.output_price_per_1m_tokens,

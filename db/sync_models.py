@@ -264,7 +264,10 @@ def sync_openrouter_models(max_new: int = 200) -> Dict[str, Any]:
         try:
             cur = conn.cursor()
             for r in new_sqlite_records:
-                cur.execute("SELECT version_id FROM model_versions WHERE external_id = ?", (r["ext_id"],))
+                cur.execute(
+                    "SELECT version_id FROM model_versions WHERE external_id = ? OR LOWER(version_name) = ?",
+                    (r["ext_id"], r["vname"].lower()),
+                )
                 if cur.fetchone():
                     continue
                 cur.execute(

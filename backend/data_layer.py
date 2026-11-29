@@ -165,6 +165,7 @@ def get_models(
     tool_only = bool(filters.get("tools", False) or "Tool Calling" in capabilities)
     reasoning_only = bool(filters.get("reasoning", False) or "Reasoning" in capabilities)
     vision_only = bool(filters.get("vision", False) or "Vision" in capabilities)
+    image_gen_only = bool(filters.get("image_gen", False) or "Image Gen" in capabilities or "Image Generation" in capabilities)
 
     filtered = []
     for m in raw_models:
@@ -227,6 +228,9 @@ def get_models(
         if vision_only and "image" not in (m.get("input_modalities") or "").lower():
             continue
 
+        if image_gen_only and "image" not in (m.get("output_modalities") or "").lower():
+            continue
+
         filtered.append(m)
 
     # In-memory sorting via DSA (Merge Sort / Quick Sort)
@@ -275,6 +279,8 @@ def get_models(
             caps.append("Reasoning")
         if "image" in (m.get("input_modalities") or "").lower():
             caps.append("Vision")
+        if "image" in (m.get("output_modalities") or "").lower():
+            caps.append("Image Gen")
         caps_str = " · ".join(caps) if caps else "—"
 
         c_code = format_country(m.get("headquarters_country"))

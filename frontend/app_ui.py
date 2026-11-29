@@ -310,8 +310,8 @@ def page_directory():
                         st.rerun()
             st.write("")
 
-    # Presets Row (Cheapest, Largest context, Best rated, Tool calling, Reasoning)
-    p_cols = st.columns([1, 1.2, 1.3, 1.2, 1.2, 1.2, 2.5])
+    # Presets Row (Cheapest, Largest context, Best rated, Tool calling, Reasoning, Image Gen)
+    p_cols = st.columns([0.9, 1.1, 1.3, 1.1, 1.1, 1.1, 1.1, 1.8])
     with p_cols[0]:
         all_active = "active" if st.session_state.active_preset == "All" else ""
         if st.button("All", key="preset_all", use_container_width=True, type="primary" if all_active else "secondary"):
@@ -357,6 +357,13 @@ def page_directory():
             st.session_state.active_filters["capabilities"] = ["Reasoning"]
             st.session_state.filter_counter += 1
             st.rerun()
+    with p_cols[6]:
+        img_active = "active" if st.session_state.active_preset == "Image Gen" else ""
+        if st.button("Image Gen", key="preset_imggen", use_container_width=True, type="primary" if img_active else "secondary"):
+            st.session_state.active_preset = "Image Gen"
+            st.session_state.active_filters["capabilities"] = ["Image Gen"]
+            st.session_state.filter_counter += 1
+            st.rerun()
 
     # Visible Filter Row (NO EXPANDER per spec)
     f1, f2, f3, f4, f5 = st.columns([2.5, 2.2, 2.6, 2.0, 2.2])
@@ -370,7 +377,7 @@ def page_directory():
             key=f"dir_filter_labs_{st.session_state.filter_counter}"
         )
     with f2:
-        cap_opts = ["Tool Calling", "Reasoning", "Vision", "Free"]
+        cap_opts = ["Tool Calling", "Reasoning", "Vision", "Image Gen", "Free"]
         sel_caps = st.multiselect(
             "Capabilities",
             cap_opts,
