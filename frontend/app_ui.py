@@ -129,9 +129,13 @@ curr_info = data.get_currency_info(st.session_state.currency)
 # GLOBAL UI COMPONENTS (Header, Stat Cards, Sidebar)
 # ==============================================================================
 
-def render_header(page_key: str, page_title: str, page_desc: str, help_title: str = "", help_desc: str = ""):
+def render_header(page_key: str, page_title: str, page_desc: str, help_title: str = "", help_desc: str = "", show_currency: bool = True):
     """Renders page header, user auth badge, currency selector, and dismissible contextual help."""
-    col_left, col_curr = st.columns([5, 1.6])
+    if show_currency:
+        col_left, col_curr = st.columns([5, 1.6])
+    else:
+        col_left = st.columns([1])[0]
+        col_curr = None
     with col_left:
         if is_admin():
             auth_badge = f'<span class="nexus-badge badge-lime" style="font-size: 0.68rem; padding: 2px 7px; border-radius: 4px;">ADMIN: @{st.session_state.auth_user}</span>'
@@ -149,26 +153,27 @@ def render_header(page_key: str, page_title: str, page_desc: str, help_title: st
         </div>
         """)
         st.markdown(f'<div class="nexus-page-title">{page_title}</div><div class="nexus-page-desc">{page_desc}</div>', unsafe_allow_html=True)
-    with col_curr:
-        st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
-        curr_keys = data.get_available_currencies()
-        curr_idx = curr_keys.index(st.session_state.currency) if st.session_state.currency in curr_keys else 0
-        selected_curr = st.selectbox(
-            "Billing Currency",
-            curr_keys,
-            index=curr_idx,
-            help="Select from 166 live currencies (open.er-api.com). Converted across all tables and cost simulations.",
-            key=f"curr_sel_{page_key}"
-        )
-        if selected_curr != st.session_state.currency:
-            st.session_state.currency = selected_curr
-            st.rerun()
-        c_meta = data.get_currency_info(st.session_state.currency)
-        if c_meta["code"] != "USD":
-            rate_tag = "Live" if c_meta.get("is_live") else "Fallback"
-            st.caption(f"{rate_tag}: 1 USD = {c_meta['rate']:.2f} {c_meta['code']}")
-        elif c_meta.get("is_live"):
-            st.caption(f"Live FX: {c_meta.get('live_count', 166)} currencies")
+    if show_currency:
+        with col_curr:
+            st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
+            curr_keys = data.get_available_currencies()
+            curr_idx = curr_keys.index(st.session_state.currency) if st.session_state.currency in curr_keys else 0
+            selected_curr = st.selectbox(
+                "Billing Currency",
+                curr_keys,
+                index=curr_idx,
+                help="Select from 166 live currencies (open.er-api.com). Converted across all tables and cost simulations.",
+                key=f"curr_sel_{page_key}"
+            )
+            if selected_curr != st.session_state.currency:
+                st.session_state.currency = selected_curr
+                st.rerun()
+            c_meta = data.get_currency_info(st.session_state.currency)
+            if c_meta["code"] != "USD":
+                rate_tag = "Live" if c_meta.get("is_live") else "Fallback"
+                st.caption(f"{rate_tag}: 1 USD = {c_meta['rate']:.2f} {c_meta['code']}")
+            elif c_meta.get("is_live"):
+                st.caption(f"Live FX: {c_meta.get('live_count', 166)} currencies")
 
     # Dismissible "How to use" guidance card on first visit
     if help_title and not st.session_state.dismissed_help.get(page_key, False):
@@ -2212,7 +2217,8 @@ def page_account():
     render_header(
         "account",
         "Account & Access",
-        "Browse freely as a Guest, or sign in / create an account to publish reviews, report incidents, and export data."
+        "Browse freely as a Guest, or sign in / create an account to publish reviews, report incidents, and export data.",
+        show_currency=False
     )
 
     if is_logged_in():
