@@ -1074,6 +1074,7 @@ def apply_altair_dark_theme(chart: alt.Chart) -> alt.Chart:
         labelColor="#A3A89C",
         labelFont="Inter, sans-serif",
         labelFontSize=12,
+        labelLimit=350,
         titleColor="#EDEFE9",
         titleFont="Inter, sans-serif",
         titleFontSize=13,
@@ -1083,6 +1084,7 @@ def apply_altair_dark_theme(chart: alt.Chart) -> alt.Chart:
         labelColor="#A3A89C",
         labelFont="Inter, sans-serif",
         labelFontSize=12,
+        labelLimit=350,
         titleColor="#EDEFE9",
         titleFont="Inter, sans-serif",
         titleFontSize=13

@@ -2740,7 +2740,12 @@ def page_calculator():
         .mark_bar()
         .encode(
             x=alt.X("_monthly_num:Q", title=f"Monthly Cost ({calc_currency.split()[0]})"),
-            y=alt.Y("Model:N", sort="x", title=""),
+            y=alt.Y(
+                "Model:N",
+                sort="x",
+                title="",
+                axis=alt.Axis(labelLimit=350, labelOverlap=False),
+            ),
             color=alt.condition(
                 alt.datum["_is_free"] == True,
                 alt.value("#C8F135"),
@@ -2748,7 +2753,7 @@ def page_calculator():
             ),
             tooltip=["Model", "Provider", "Monthly Cost", "Yearly Cost"],
         )
-        .properties(height=max(300, len(chart_rows) * 22), title="Monthly Cost (cheapest 25)")
+        .properties(height=max(320, len(chart_rows) * 28), title="Monthly Cost (cheapest 25)")
     )
     st.altair_chart(apply_altair_dark_theme(bar), use_container_width=True)
     st.caption("🟢 Acid Lime = Free tier  ·  🔵 Blue = Paid")
