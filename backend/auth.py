@@ -359,10 +359,225 @@ def add_model_admin(
     return True, f"Model '{vname}' added (version_id={vid})."
 
 
+def archive_model_admin(version_id: int) -> None:
+    """Soft-delete: mark a model version as 'discontinued' so it stays in the DB but is hidden from public views."""
+    db.execute_query(
+        "UPDATE model_versions SET status = 'discontinued' WHERE version_id = %s",
+        (version_id,),
+        fetch_all=False,
+    )
+    rebuild_dsa_indexes_admin()
+
+
+def restore_model_admin(version_id: int) -> None:
+    """Restore a soft-deleted ('discontinued') model back to 'active' status."""
+    db.execute_query(
+        "UPDATE model_versions SET status = 'active' WHERE version_id = %s",
+        (version_id,),
+        fetch_all=False,
+    )
+    rebuild_dsa_indexes_admin()
+
+
+def get_archived_models_admin() -> List[Dict[str, Any]]:
+    """Return all models currently marked as discontinued/archived."""
+    return db.execute_query(
+        """
+        SELECT mv.version_id, mv.version_name, mv.status, mv.release_date,
+               mf.name AS family_name, p.name AS provider_name
+        FROM model_versions mv
+        JOIN model_families mf ON mv.family_id = mf.family_id
+        JOIN providers p ON mf.provider_id = p.provider_id
+        WHERE mv.status = 'discontinued'
+        ORDER BY mv.version_name
+        """
+    )
+
+
 def delete_model_admin(version_id: int) -> None:
-    """Delete a model version (CASCADE removes pricing, benchmarks, reviews, etc.)."""
+    """Hard-delete a model version (CASCADE removes pricing, benchmarks, reviews, etc.)."""
     db.execute_query("DELETE FROM model_versions WHERE version_id = %s", (version_id,), fetch_all=False)
     rebuild_dsa_indexes_admin()
+
+
+def get_benchmark_sync_status() -> List[Dict[str, Any]]:
+    """Return per-benchmark: official count, seeded count, last synced date."""
+    try:
+        return db.execute_query(
+            """
+            SELECT
+                b.benchmark_id,
+                b.name AS benchmark_name,
+                COUNT(CASE WHEN bs.source IS NOT NULL AND (
+                    bs.source LIKE '%Official%' OR bs.source LIKE '%API%' OR bs.source LIKE '%Live%'
+                ) THEN 1 END) AS official_count,
+                COUNT(CASE WHEN bs.source IS NULL OR (
+                    bs.source NOT LIKE '%Official%' AND bs.source NOT LIKE '%API%' AND bs.source NOT LIKE '%Live%'
+                ) THEN 1 END) AS seeded_count,
+                COUNT(*) AS total_count,
+                MAX(bs.evaluated_date) AS last_synced
+            FROM benchmarks b
+            LEFT JOIN benchmark_scores bs ON b.benchmark_id = bs.benchmark_id
+            GROUP BY b.benchmark_id, b.name
+            ORDER BY b.benchmark_id
+            """
+        )
+    except Exception:
+        return []
+
+
+def get_search_analytics_admin() -> Dict[str, Any]:
+    """Return top searched keywords and daily search volume for Audit Dashboard."""
+    try:
+        top_keywords = db.execute_query(
+            """
+            SELECT query_text, COUNT(*) AS searches
+            FROM search_logs
+            WHERE query_text IS NOT NULL AND TRIM(query_text) != ''
+            GROUP BY query_text
+            ORDER BY searches DESC
+            LIMIT 20
+            """
+        )
+    except Exception:
+        top_keywords = []
+
+    try:
+        # Daily search volume (last 14 days)
+        if db.is_mysql():
+            daily_volume = db.execute_query(
+                """
+                SELECT DATE(created_at) AS day, COUNT(*) AS searches
+                FROM search_logs
+                GROUP BY DATE(created_at)
+                ORDER BY day DESC
+                LIMIT 14
+                """
+            )
+        else:
+            daily_volume = db.execute_query(
+                """
+                SELECT date(created_at) AS day, COUNT(*) AS searches
+                FROM search_logs
+                GROUP BY date(created_at)
+                ORDER BY day DESC
+                LIMIT 14
+                """
+            )
+    except Exception:
+        daily_volume = []
+
+    try:
+        filter_usage = db.execute_query(
+            """
+            SELECT filters_applied, COUNT(*) AS uses
+            FROM search_logs
+            WHERE filters_applied IS NOT NULL AND filters_applied != 'null' AND filters_applied != '{}'
+            GROUP BY filters_applied
+            ORDER BY uses DESC
+            LIMIT 10
+            """
+        )
+    except Exception:
+        filter_usage = []
+
+    return {
+        "top_keywords": top_keywords,
+        "daily_volume": daily_volume,
+        "filter_usage": filter_usage,
+    }
+
+
+def get_comparison_analytics_admin() -> List[Dict[str, Any]]:
+    """Return most-compared model pairs from comparison_logs."""
+    try:
+        return db.execute_query(
+            """
+            SELECT
+                mv1.version_name AS model_a,
+                mv2.version_name AS model_b,
+                COUNT(*) AS comparisons
+            FROM comparison_logs cl
+            JOIN model_versions mv1 ON cl.version_id_1 = mv1.version_id
+            JOIN model_versions mv2 ON cl.version_id_2 = mv2.version_id
+            GROUP BY cl.version_id_1, cl.version_id_2, mv1.version_name, mv2.version_name
+            ORDER BY comparisons DESC
+            LIMIT 15
+            """
+        )
+    except Exception:
+        return []
+
+
+def update_user_email(user_id: int, new_email: str) -> Tuple[bool, str]:
+    """Update a user's email address. Returns (success, message)."""
+    ensure_users_table()
+    mail = (new_email or "").strip().lower() or None
+    if mail and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", mail):
+        return False, "Please enter a valid email address."
+    if mail:
+        existing = db.execute_query(
+            "SELECT user_id FROM users WHERE email = %s AND user_id != %s", (mail, user_id), fetch_one=True
+        )
+        if existing:
+            return False, "This email is already linked to another account."
+    db.execute_query(
+        "UPDATE users SET email = %s WHERE user_id = %s", (mail, user_id), fetch_all=False
+    )
+    return True, "Email updated successfully."
+
+
+def change_user_password(user_id: int, current_password: str, new_password: str) -> Tuple[bool, str]:
+    """Verify current password then update to new hash. Returns (success, message)."""
+    ensure_users_table()
+    if len(new_password or "") < 6:
+        return False, "New password must be at least 6 characters."
+    row = db.execute_query(
+        "SELECT password_hash FROM users WHERE user_id = %s", (user_id,), fetch_one=True
+    )
+    if not row or not verify_password(current_password, row.get("password_hash", "")):
+        return False, "Current password is incorrect."
+    new_hash = hash_password(new_password)
+    db.execute_query(
+        "UPDATE users SET password_hash = %s WHERE user_id = %s", (new_hash, user_id), fetch_all=False
+    )
+    return True, "Password changed successfully."
+
+
+def get_user_reviews(username: str) -> List[Dict[str, Any]]:
+    """Return all reviews submitted by a specific username."""
+    try:
+        return db.execute_query(
+            """
+            SELECT ur.review_id, mv.version_name, ur.rating, ur.title,
+                   ur.review_text, ur.is_approved, ur.created_at
+            FROM user_reviews ur
+            JOIN model_versions mv ON ur.version_id = mv.version_id
+            WHERE ur.reviewer_name = %s
+            ORDER BY ur.created_at DESC
+            """,
+            (username,),
+        )
+    except Exception:
+        return []
+
+
+def get_user_incidents(username: str) -> List[Dict[str, Any]]:
+    """Return all incidents reported by a specific username."""
+    try:
+        return db.execute_query(
+            """
+            SELECT er.report_id, mv.version_name, er.error_type, er.severity,
+                   er.description, er.status, er.created_at
+            FROM error_reports er
+            JOIN model_versions mv ON er.version_id = mv.version_id
+            WHERE er.reporter_name = %s
+            ORDER BY er.created_at DESC
+            """,
+            (username,),
+        )
+    except Exception:
+        return []
 
 
 def get_table_counts_admin() -> Dict[str, int]:

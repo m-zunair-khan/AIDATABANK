@@ -2246,7 +2246,7 @@ def page_account():
         c3.metric("Role", st.session_state.auth_role.upper())
 
         st.write("")
-        b1, b2, _ = st.columns([1.5, 1.5, 4])
+        b1, b2, b3, _ = st.columns([1.5, 1.5, 1.5, 2])
         with b1:
             if st.button("Sign Out (Switch to Guest)", type="primary", use_container_width=True):
                 st.session_state.auth_user_id = None
@@ -2254,6 +2254,9 @@ def page_account():
                 st.session_state.auth_role = "guest"
                 st.rerun()
         with b2:
+            if st.button("My Profile & Settings", use_container_width=True):
+                st.switch_page(nav_pages["settings"])
+        with b3:
             if is_admin() and st.button("Open Admin Panel", use_container_width=True):
                 st.switch_page(nav_pages["admin"])
         return
@@ -2315,11 +2318,12 @@ def page_admin():
         st.error("Access Denied: This window is restricted to administrators only.")
         return
 
-    tab_mod, tab_inc, tab_catalog, tab_users = st.tabs([
+    tab_mod, tab_inc, tab_catalog, tab_users, tab_audit = st.tabs([
         "Pending Reviews",
         "Incident Triage",
         "Catalog & Benchmark Sync",
-        "Users & Diagnostics"
+        "Users & Diagnostics",
+        "Activity Analytics",
     ])
 
     with tab_mod:
@@ -2372,6 +2376,20 @@ def page_admin():
                 res = sync_live_benchmarks()
             st.success(f"Synced {res['swe_bench_updated']} SWE-bench + {res['lmarena_updated']} LMArena scores ({res['db_mode']}).")
 
+        st.markdown("**Benchmark Sync Status (Official vs Seeded)**")
+        sync_status = auth.get_benchmark_sync_status()
+        if sync_status:
+            df_sync = pd.DataFrame(sync_status)
+            df_sync = df_sync.rename(columns={
+                "benchmark_name": "Benchmark", "official_count": "Official (Live)",
+                "seeded_count": "Seeded (Baseline)", "total_count": "Total Scores",
+                "last_synced": "Last Synced",
+            })
+            df_sync = df_sync[["Benchmark", "Official (Live)", "Seeded (Baseline)", "Total Scores", "Last Synced"]]
+            st.dataframe(df_sync, use_container_width=True, hide_index=True)
+        else:
+            st.info("No benchmark sync data available.")
+
         st.divider()
         c_add, c_del = st.columns(2)
         with c_add:
@@ -2407,15 +2425,38 @@ def page_admin():
                         st.error(msg)
 
         with c_del:
-            st.markdown("#### Remove Model Version")
+            st.markdown("#### Archive / Remove Model Version")
             all_m = data.get_model_selection_list()
             del_map = {f"[{m['version_id']}] {m['version_name']}": m["version_id"] for m in all_m}
-            sel_del = st.selectbox("Select Model to Delete:", list(del_map.keys()), key="adm_del_model_sel")
-            st.caption("Uses `ON DELETE CASCADE` to clean up pricing, benchmarks, reviews, and capabilities.")
-            if st.button("Delete Selected Model", key="adm_del_model_btn"):
-                auth.delete_model_admin(del_map[sel_del])
-                st.success(f"Deleted {sel_del}.")
-                st.rerun()
+            sel_del = st.selectbox("Select Model:", list(del_map.keys()), key="adm_del_model_sel")
+            st.caption("**Archive** hides the model from public views but keeps all data intact. **Hard Delete** permanently removes it.")
+            d1, d2 = st.columns(2)
+            with d1:
+                if st.button("Archive (Soft)", key="adm_archive_model_btn", use_container_width=True):
+                    auth.archive_model_admin(del_map[sel_del])
+                    st.success(f"Archived: {sel_del}")
+                    st.rerun()
+            with d2:
+                if st.button("Hard Delete", key="adm_del_model_btn", use_container_width=True, type="primary"):
+                    auth.delete_model_admin(del_map[sel_del])
+                    st.success(f"Deleted: {sel_del}")
+                    st.rerun()
+
+        st.divider()
+        st.markdown("#### Archived / Discontinued Models")
+        archived = auth.get_archived_models_admin()
+        if archived:
+            for arc in archived:
+                arc_col1, arc_col2 = st.columns([5, 1])
+                with arc_col1:
+                    st.markdown(f"**{arc['version_name']}** — {arc['provider_name']} / {arc['family_name']} | Released: {arc.get('release_date', '—')}")
+                with arc_col2:
+                    if st.button("Restore", key=f"adm_restore_{arc['version_id']}", use_container_width=True):
+                        auth.restore_model_admin(arc["version_id"])
+                        st.success(f"Restored: {arc['version_name']}")
+                        st.rerun()
+        else:
+            st.info("No archived models.")
 
     with tab_users:
         st.markdown("#### System Cache & Search Index Controls")
@@ -2439,6 +2480,344 @@ def page_admin():
         t_counts = auth.get_table_counts_admin()
         df_tc = pd.DataFrame([{"Table": k, "Rows": v} for k, v in t_counts.items()])
         st.dataframe(df_tc, use_container_width=True, hide_index=True)
+    with tab_users:
+        st.markdown("#### System Cache & Search Index Controls")
+        d1, d2 = st.columns(2)
+        with d1:
+            if st.button("Clear Query Cache", use_container_width=True, key="adm_flush_cache_btn"):
+                from backend.services.dsa_manager import dsa_manager
+                dsa_manager.cache_clear()
+                st.success("Query cache cleared!")
+        with d2:
+            if st.button("Rebuild Search Index", use_container_width=True, key="adm_rebuild_dsa_btn"):
+                stats = auth.rebuild_dsa_indexes_admin()
+                st.success(f"Rebuilt search index ({stats['trie_entries']} entries, {stats['sorted_models']} models).")
+
+        st.markdown("#### Registered Users")
+        users_rows = auth.get_all_users_admin()
+        if users_rows:
+            st.dataframe(pd.DataFrame(users_rows), use_container_width=True, hide_index=True)
+
+        st.markdown("#### Database Table Row Counts (18 Tables)")
+        t_counts = auth.get_table_counts_admin()
+        df_tc = pd.DataFrame([{"Table": k, "Rows": v} for k, v in t_counts.items()])
+        st.dataframe(df_tc, use_container_width=True, hide_index=True)
+
+    with tab_audit:
+        st.markdown("#### Activity Analytics Dashboard")
+        st.caption("Real-time insights into how users interact with the platform — searches, filters, and model comparisons.")
+
+        analytics_data = auth.get_search_analytics_admin()
+        comp_data = auth.get_comparison_analytics_admin()
+
+        a1, a2 = st.columns(2)
+
+        with a1:
+            st.markdown("**Top Searched Keywords**")
+            kw_rows = analytics_data.get("top_keywords", [])
+            if kw_rows:
+                df_kw = pd.DataFrame(kw_rows)
+                df_kw.columns = ["Keyword", "Searches"]
+                chart_kw = (
+                    alt.Chart(df_kw.head(15))
+                    .mark_bar()
+                    .encode(
+                        x=alt.X("Searches:Q", title=""),
+                        y=alt.Y("Keyword:N", sort="-x", title=""),
+                        color=alt.value("#C8F135"),
+                        tooltip=["Keyword", "Searches"],
+                    )
+                    .properties(height=350)
+                )
+                st.altair_chart(apply_altair_dark_theme(chart_kw), use_container_width=True)
+            else:
+                st.info("No search activity recorded yet.")
+
+        with a2:
+            st.markdown("**Most Compared Model Pairs**")
+            if comp_data:
+                df_comp = pd.DataFrame(comp_data)
+                df_comp["Pair"] = df_comp["model_a"] + " vs " + df_comp["model_b"]
+                chart_comp = (
+                    alt.Chart(df_comp.head(10))
+                    .mark_bar()
+                    .encode(
+                        x=alt.X("comparisons:Q", title=""),
+                        y=alt.Y("Pair:N", sort="-x", title=""),
+                        color=alt.value("#38BDF8"),
+                        tooltip=["Pair", "comparisons"],
+                    )
+                    .properties(height=350)
+                )
+                st.altair_chart(apply_altair_dark_theme(chart_comp), use_container_width=True)
+            else:
+                st.info("No comparison activity recorded yet.")
+
+        st.markdown("**Daily Search Volume (Last 14 Days)**")
+        vol_rows = analytics_data.get("daily_volume", [])
+        if vol_rows:
+            df_vol = pd.DataFrame(vol_rows)
+            df_vol.columns = ["Day", "Searches"]
+            df_vol["Day"] = pd.to_datetime(df_vol["Day"])
+            df_vol = df_vol.sort_values("Day")
+            chart_vol = (
+                alt.Chart(df_vol)
+                .mark_line(point=True, strokeWidth=2, color="#C8F135")
+                .encode(
+                    x=alt.X("Day:T", title="Date"),
+                    y=alt.Y("Searches:Q", title="Searches"),
+                    tooltip=["Day:T", "Searches:Q"],
+                )
+                .properties(height=200)
+            )
+            st.altair_chart(apply_altair_dark_theme(chart_vol), use_container_width=True)
+        else:
+            st.info("Not enough daily data yet.")
+
+        st.markdown("**Filter Usage Log**")
+        fil_rows = analytics_data.get("filter_usage", [])
+        if fil_rows:
+            st.dataframe(pd.DataFrame(fil_rows), use_container_width=True, hide_index=True)
+        else:
+            st.info("No filter usage recorded yet.")
+
+
+# ==============================================================================
+# WORKSPACE 10: USER PROFILE SETTINGS
+# ==============================================================================
+def page_profile_settings():
+    render_header(
+        "account",
+        "My Profile & Settings",
+        "Update your email address, change your password, and view your submitted reviews and incident reports."
+    )
+
+    if not is_logged_in():
+        st.warning("Please sign in to access your profile settings.")
+        if st.button("Go to Sign In", type="primary"):
+            st.switch_page(nav_pages["account"])
+        return
+
+    uid = st.session_state.auth_user_id
+    uname = st.session_state.auth_user
+    role = st.session_state.auth_role
+
+    st.success(f"Signed in as **@{uname}** (`{role.upper()}`)")
+
+    tab_profile, tab_password, tab_activity = st.tabs(["My Profile", "Change Password", "My Activity"])
+
+    with tab_profile:
+        st.markdown("#### Profile Information")
+        with st.form("profile_email_form"):
+            st.text_input("Username (cannot be changed):", value=uname, disabled=True)
+            st.text_input("Role:", value=role.upper(), disabled=True)
+            new_email = st.text_input("Email Address:", placeholder="you@example.com", key="profile_email_input")
+            if st.form_submit_button("Update Email", type="primary"):
+                ok, msg = auth.update_user_email(uid, new_email)
+                if ok:
+                    st.success(msg)
+                else:
+                    st.error(msg)
+
+    with tab_password:
+        st.markdown("#### Change Password")
+        with st.form("change_password_form"):
+            cur_pw = st.text_input("Current Password:", type="password", key="cp_current")
+            new_pw = st.text_input("New Password (min 6 chars):", type="password", key="cp_new")
+            new_pw2 = st.text_input("Confirm New Password:", type="password", key="cp_confirm")
+            if st.form_submit_button("Change Password", type="primary"):
+                if new_pw != new_pw2:
+                    st.error("New passwords do not match.")
+                else:
+                    ok, msg = auth.change_user_password(uid, cur_pw, new_pw)
+                    if ok:
+                        st.success(msg)
+                    else:
+                        st.error(msg)
+
+    with tab_activity:
+        st.markdown(f"#### Reviews Submitted by @{uname}")
+        my_reviews = auth.get_user_reviews(uname)
+        if my_reviews:
+            df_rev = pd.DataFrame(my_reviews)
+            df_rev["is_approved"] = df_rev["is_approved"].apply(lambda x: "✅ Approved" if x else "⏳ Pending")
+            df_rev = df_rev.rename(columns={
+                "version_name": "Model", "rating": "Rating", "title": "Title",
+                "review_text": "Review", "is_approved": "Status", "created_at": "Date"
+            })
+            st.dataframe(df_rev[["Model", "Rating", "Title", "Status", "Date"]], use_container_width=True, hide_index=True)
+        else:
+            st.info("You haven't submitted any reviews yet.")
+
+        st.markdown(f"#### Incidents Reported by @{uname}")
+        my_incs = auth.get_user_incidents(uname)
+        if my_incs:
+            df_inc = pd.DataFrame(my_incs)
+            df_inc = df_inc.rename(columns={
+                "version_name": "Model", "error_type": "Type", "severity": "Severity",
+                "description": "Description", "status": "Status", "created_at": "Date"
+            })
+            st.dataframe(df_inc[["Model", "Type", "Severity", "Status", "Date"]], use_container_width=True, hide_index=True)
+        else:
+            st.info("You haven't reported any incidents yet.")
+
+
+# ==============================================================================
+# WORKSPACE 11: COST CALCULATOR SIMULATOR (All users including guests)
+# ==============================================================================
+def page_calculator():
+    render_header(
+        "calculator",
+        "Cost Calculator",
+        "Estimate your monthly & yearly AI costs across all models. Enter your expected usage below — no sign-in required."
+    )
+
+    # ---- Inputs ----
+    st.markdown("#### Usage Parameters")
+    c1, c2, c3 = st.columns(3)
+    with c1:
+        daily_requests = st.number_input(
+            "Daily Requests",
+            min_value=1, max_value=10_000_000, value=1_000, step=100,
+            help="How many API calls you expect per day"
+        )
+    with c2:
+        avg_input_tokens = st.number_input(
+            "Avg Input Tokens / Request",
+            min_value=10, max_value=200_000, value=500, step=100,
+            help="Average prompt length in tokens"
+        )
+    with c3:
+        avg_output_tokens = st.number_input(
+            "Avg Output Tokens / Request",
+            min_value=10, max_value=50_000, value=200, step=50,
+            help="Average response length in tokens"
+        )
+
+    f1, f2, f3 = st.columns(3)
+    with f1:
+        # Currency picker - reuse session currency as default
+        try:
+            all_currencies = data.get_available_currencies()
+        except Exception:
+            all_currencies = ["USD ($)"]
+        cur_default = st.session_state.get("currency", "USD ($)")
+        cur_idx = all_currencies.index(cur_default) if cur_default in all_currencies else 0
+        calc_currency = st.selectbox("Display Currency:", all_currencies, index=cur_idx, key="calc_currency_sel")
+    with f2:
+        free_only = st.checkbox("Show Free Models Only", value=False, key="calc_free_toggle")
+    with f3:
+        try:
+            all_providers = sorted({m["provider_name"] for m in data.get_models(limit=500) if m.get("provider_name")})
+        except Exception:
+            all_providers = []
+        sel_provider = st.selectbox("Filter by Provider (optional):", ["All"] + all_providers, key="calc_provider_sel")
+
+    st.divider()
+
+    # ---- Calculation ----
+    monthly_requests = daily_requests * 30
+    yearly_requests = daily_requests * 365
+
+    try:
+        # Fetch all models with pricing
+        raw_models = data.get_models(limit=500)
+    except Exception:
+        raw_models = []
+
+    rows = []
+    for m in raw_models:
+        if free_only and not m.get("is_free"):
+            continue
+        if sel_provider != "All" and m.get("provider_name") != sel_provider:
+            continue
+
+        in_p = m.get("input_price_per_1m", 0.0) or 0.0
+        out_p = m.get("output_price_per_1m", 0.0) or 0.0
+
+        # Monthly cost in USD
+        monthly_usd = monthly_requests * (
+            (avg_input_tokens / 1_000_000) * in_p +
+            (avg_output_tokens / 1_000_000) * out_p
+        )
+        yearly_usd = monthly_usd * 12
+
+        # Convert to selected currency
+        try:
+            monthly_disp = data.convert_price(monthly_usd, calc_currency)
+            yearly_disp = data.convert_price(yearly_usd, calc_currency)
+            fmt_monthly = data.format_price_display(monthly_disp, calc_currency)
+            fmt_yearly = data.format_price_display(yearly_disp, calc_currency)
+        except Exception:
+            monthly_disp = monthly_usd
+            yearly_disp = yearly_usd
+            fmt_monthly = f"${monthly_usd:,.2f}"
+            fmt_yearly = f"${yearly_usd:,.2f}"
+
+        rows.append({
+            "Model": m.get("version_name", ""),
+            "Provider": m.get("provider_name", ""),
+            "Input $/1M (USD)": in_p,
+            "Output $/1M (USD)": out_p,
+            "Monthly Cost": fmt_monthly,
+            "Yearly Cost": fmt_yearly,
+            "_monthly_num": monthly_disp,
+            "_is_free": bool(m.get("is_free")),
+        })
+
+    if not rows:
+        st.info("No models match the selected filters.")
+        return
+
+    rows.sort(key=lambda x: x["_monthly_num"])
+
+    st.markdown(f"#### Cost Estimates — {len(rows)} Models  ·  {daily_requests:,} req/day  ·  {avg_input_tokens:,} in / {avg_output_tokens:,} out tokens")
+
+    # ---- Summary KPIs ----
+    cheapest = rows[0]
+    most_exp = rows[-1]
+    free_count = sum(1 for r in rows if r["_is_free"])
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Cheapest / Month", cheapest["Monthly Cost"], delta=cheapest["Model"], delta_color="off")
+    k2.metric("Most Expensive / Month", most_exp["Monthly Cost"], delta=most_exp["Model"], delta_color="off")
+    k3.metric("Free Models", free_count)
+    k4.metric("Total Models Compared", len(rows))
+
+    # ---- Bar Chart ----
+    chart_rows = rows[:25]  # top 25 cheapest
+    df_chart = pd.DataFrame(chart_rows)
+    bar = (
+        alt.Chart(df_chart)
+        .mark_bar()
+        .encode(
+            x=alt.X("_monthly_num:Q", title=f"Monthly Cost ({calc_currency.split()[0]})"),
+            y=alt.Y("Model:N", sort="x", title=""),
+            color=alt.condition(
+                alt.datum["_is_free"] == True,
+                alt.value("#C8F135"),
+                alt.value("#38BDF8"),
+            ),
+            tooltip=["Model", "Provider", "Monthly Cost", "Yearly Cost"],
+        )
+        .properties(height=max(300, len(chart_rows) * 22), title="Monthly Cost (cheapest 25)")
+    )
+    st.altair_chart(apply_altair_dark_theme(bar), use_container_width=True)
+    st.caption("🟢 Acid Lime = Free tier  ·  🔵 Blue = Paid")
+
+    # ---- Full Table ----
+    st.markdown("#### Full Results Table")
+    df_table = pd.DataFrame(rows)[["Model", "Provider", "Input $/1M (USD)", "Output $/1M (USD)", "Monthly Cost", "Yearly Cost"]]
+    st.dataframe(df_table, use_container_width=True, hide_index=True)
+
+    # ---- Export (guests can download — calculator is fully open) ----
+    st.write("")
+    ec1, ec2, _ = st.columns([1.5, 1.5, 4])
+    with ec1:
+        csv_dl = df_table.to_csv(index=False).encode("utf-8")
+        st.download_button("Export CSV", data=csv_dl, file_name="nexus_cost_estimate.csv", mime="text/csv", key="calc_csv_dl")
+    with ec2:
+        json_dl = df_table.to_json(orient="records", indent=2)
+        st.download_button("Export JSON", data=json_dl, file_name="nexus_cost_estimate.json", mime="application/json", key="calc_json_dl")
 
 
 # ==============================================================================
@@ -2449,11 +2828,15 @@ nav_pages = {
     "compare": st.Page(page_compare, title="Compare", icon=":material/compare_arrows:"),
     "leaderboard": st.Page(page_leaderboard, title="Leaderboard", icon=":material/leaderboard:"),
     "profile": st.Page(page_profile, title="Profile", icon=":material/psychology:"),
-    "matcher": st.Page(page_matcher, title="Cost Matcher", icon=":material/calculate:"),
+    "calculator": st.Page(page_calculator, title="Cost Calculator", icon=":material/calculate:"),
+    "matcher": st.Page(page_matcher, title="Cost Matcher", icon=":material/tune:"),
     "reviews": st.Page(page_reviews, title="Audit & Incidents", icon=":material/rate_review:"),
     "analytics": st.Page(page_analytics, title="Analytics", icon=":material/analytics:"),
     "account": st.Page(page_account, title=f"@{st.session_state.auth_user}" if is_logged_in() else "Sign In", icon=":material/person:" if is_logged_in() else ":material/login:"),
 }
+
+if is_logged_in():
+    nav_pages["settings"] = st.Page(page_profile_settings, title="My Profile", icon=":material/manage_accounts:")
 
 if is_admin():
     nav_pages["admin"] = st.Page(page_admin, title="Admin Panel", icon=":material/admin_panel_settings:")
