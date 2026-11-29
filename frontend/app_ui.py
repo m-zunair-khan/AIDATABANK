@@ -511,91 +511,47 @@ def page_directory():
         df_models = pd.DataFrame(catalog_models)
 
         if dir_t_mode == "Visual Table" or dir_t_mode == "Visual SaaS Table":
-            # DIRECT COLUMN DSA SORT CONTROLS
             cur_s = st.session_state.active_filters.get("sort_by", "Cost: Low to High")
-            algo_badge = st.session_state.get("dsa_sort_algorithm", "merge").upper()
 
-            st.markdown(
-                f"<div style='display:flex; justify-content:space-between; align-items:center; margin-top:10px; margin-bottom:6px;'>"
-                f"<span style='font-size:0.75rem; font-weight:700; color:#C8F169; letter-spacing:0.06em; text-transform:uppercase;'>"
-                f"⚡ Quick Sort · Active: <strong style='color:#EDEFE9;'>{cur_s}</strong>"
-                f"</span>"
-                f"</div>",
-                unsafe_allow_html=True
-            )
-            col_sort_row = st.columns([1.5, 1.5, 1.6, 1.6, 1.5, 1.4, 2.0])
-            with col_sort_row[0]:
-                is_active = cur_s in ("Context: High to Low", "Context Window")
-                if st.button("Context ⬇ Top", key="btn_col_ctx_desc", help="Sort Context Window: High to Low", use_container_width=True, type="primary" if is_active else "secondary"):
-                    st.session_state.active_filters["sort_by"] = "Context: High to Low"
-                    st.session_state.filter_counter += 1
-                    st.rerun()
-            with col_sort_row[1]:
-                is_active = cur_s == "Context: Low to High"
-                if st.button("Context ⬆ Low", key="btn_col_ctx_asc", help="Sort Context Window: Low to High", use_container_width=True, type="primary" if is_active else "secondary"):
-                    st.session_state.active_filters["sort_by"] = "Context: Low to High"
-                    st.session_state.filter_counter += 1
-                    st.rerun()
-            with col_sort_row[2]:
-                is_active = cur_s in ("Cost: Low to High", "Input: Low to High")
-                if st.button("Input ⬆ Cheap", key="btn_col_in_asc", help="Sort Input Price: Low to High (Cheapest)", use_container_width=True, type="primary" if is_active else "secondary"):
-                    st.session_state.active_filters["sort_by"] = "Cost: Low to High"
-                    st.session_state.filter_counter += 1
-                    st.rerun()
-            with col_sort_row[3]:
-                is_active = cur_s in ("Cost: High to Low", "Input: High to Low")
-                if st.button("Input ⬇ Top", key="btn_col_in_desc", help="Sort Input Price: High to Low (Top to Low)", use_container_width=True, type="primary" if is_active else "secondary"):
-                    st.session_state.active_filters["sort_by"] = "Cost: High to Low"
-                    st.session_state.filter_counter += 1
-                    st.rerun()
-            with col_sort_row[4]:
-                is_active = cur_s in ("Rating: High to Low", "Model Rating")
-                if st.button("Rating ⬇ Best", key="btn_col_rate_desc", help="Sort Rating: High to Low (Best Rated)", use_container_width=True, type="primary" if is_active else "secondary"):
-                    st.session_state.active_filters["sort_by"] = "Rating: High to Low"
-                    st.session_state.filter_counter += 1
-                    st.rerun()
-            with col_sort_row[5]:
-                is_active = cur_s in ("Model Name: A to Z", "Model Name")
-                if st.button("Model A-Z", key="btn_col_name_asc", help="Sort Model Name: Alphabetical A-Z", use_container_width=True, type="primary" if is_active else "secondary"):
-                    st.session_state.active_filters["sort_by"] = "Model Name: A to Z"
-                    st.session_state.filter_counter += 1
-                    st.rerun()
-            with col_sort_row[6]:
-                algo_choice = st.selectbox(
-                    "Sort Mode",
-                    ["Standard Sort (Stable)", "Fast Sort"],
-                    index=0 if st.session_state.get("dsa_sort_algorithm", "merge") == "merge" else 1,
-                    key=f"dsa_algo_sel_{st.session_state.filter_counter}",
-                    label_visibility="collapsed",
-                    help="Choose sorting mode"
-                )
-                picked_algo = "merge" if "Standard" in algo_choice else "quick"
-                if picked_algo != st.session_state.get("dsa_sort_algorithm"):
-                    st.session_state.dsa_sort_algorithm = picked_algo
-                    st.rerun()
-
-            # Dynamic column header sort indicators
-            def _th_hdr(title: str, asc_name: str, desc_name: str = None, is_num: bool = False):
-                arrow = ""
-                is_active_col = False
+            def _toggle_col_sort(asc_name: str, desc_name: str, default_desc: bool = False):
                 if cur_s == asc_name or (asc_name == "Cost: Low to High" and cur_s in ("Cost: Low to High", "Input: Low to High")):
-                    arrow = " ▲"
-                    is_active_col = True
-                elif desc_name and (cur_s == desc_name or (desc_name == "Context: High to Low" and cur_s in ("Context: High to Low", "Context Window")) or (desc_name == "Rating: High to Low" and cur_s in ("Rating: High to Low", "Model Rating")) or (desc_name == "Cost: High to Low" and cur_s in ("Cost: High to Low", "Input: High to Low"))):
-                    arrow = " ▼"
-                    is_active_col = True
-                th_cls = ' class="num"' if is_num else ""
-                th_color = ' style="color: #C8F169; font-weight: 700;"' if is_active_col else ""
-                return f'<th{th_cls}{th_color}>{title}{arrow}</th>'
+                    nxt = desc_name
+                elif cur_s == desc_name or (desc_name == "Context: High to Low" and cur_s in ("Context: High to Low", "Context Window")) or (desc_name == "Rating: High to Low" and cur_s in ("Rating: High to Low", "Model Rating")) or (desc_name == "Cost: High to Low" and cur_s in ("Cost: High to Low", "Input: High to Low")):
+                    nxt = asc_name
+                else:
+                    nxt = desc_name if default_desc else asc_name
+                st.session_state.active_filters["sort_by"] = nxt
+                st.session_state.filter_counter += 1
+                st.rerun()
 
-            th_model_html = _th_hdr("Model", "Model Name: A to Z", "Model Name: Z to A")
-            th_lab_html = _th_hdr("Lab", "AI Lab: A to Z", "AI Lab: Z to A")
-            th_ctx_html = _th_hdr("Context", "Context: Low to High", "Context: High to Low", is_num=True)
-            th_in_html = _th_hdr("Input / 1M", "Cost: Low to High", "Cost: High to Low", is_num=True)
-            th_out_html = _th_hdr("Output / 1M", "Output: Low to High", "Output: High to Low", is_num=True)
-            th_rate_html = _th_hdr("Rating", "Rating: Low to High", "Rating: High to Low", is_num=True)
+            def _col_hdr_btn(title: str, asc_name: str, desc_name: str, key: str, default_desc: bool = False):
+                is_asc = cur_s == asc_name or (asc_name == "Cost: Low to High" and cur_s in ("Cost: Low to High", "Input: Low to High"))
+                is_desc = cur_s == desc_name or (desc_name == "Context: High to Low" and cur_s in ("Context: High to Low", "Context Window")) or (desc_name == "Rating: High to Low" and cur_s in ("Rating: High to Low", "Model Rating")) or (desc_name == "Cost: High to Low" and cur_s in ("Cost: High to Low", "Input: High to Low"))
+                lbl = f"{title} ▲" if is_asc else (f"{title} ▼" if is_desc else title)
+                if st.button(lbl, key=key, use_container_width=True, type="primary" if (is_asc or is_desc) else "secondary"):
+                    _toggle_col_sort(asc_name, desc_name, default_desc=default_desc)
 
-            # High-polish HTML SaaS table (No boring spreadsheet feel)
+            # In-table clickable column sort headers (replaces separate sort bar above table)
+            st.write("")
+            hdr_cols = st.columns([0.55, 2.35, 1.55, 1.15, 1.25, 1.25, 1.0, 2.0], gap="small")
+            with hdr_cols[0]:
+                st.markdown("<div style='padding: 8px 4px; font-size: 0.75rem; font-weight: 700; color: #6B6E66; text-transform: uppercase;'>#</div>", unsafe_allow_html=True)
+            with hdr_cols[1]:
+                _col_hdr_btn("Model", "Model Name: A to Z", "Model Name: Z to A", "tbl_hdr_model")
+            with hdr_cols[2]:
+                _col_hdr_btn("Lab", "AI Lab: A to Z", "AI Lab: Z to A", "tbl_hdr_lab")
+            with hdr_cols[3]:
+                _col_hdr_btn("Context", "Context: Low to High", "Context: High to Low", "tbl_hdr_ctx", default_desc=True)
+            with hdr_cols[4]:
+                _col_hdr_btn("Input / 1M", "Cost: Low to High", "Cost: High to Low", "tbl_hdr_in")
+            with hdr_cols[5]:
+                _col_hdr_btn("Output / 1M", "Output: Low to High", "Output: High to Low", "tbl_hdr_out")
+            with hdr_cols[6]:
+                _col_hdr_btn("Rating", "Rating: Low to High", "Rating: High to Low", "tbl_hdr_rate", default_desc=True)
+            with hdr_cols[7]:
+                st.markdown("<div style='padding: 8px 4px; font-size: 0.75rem; font-weight: 700; color: #A3A89C; text-transform: uppercase;'>Capabilities</div>", unsafe_allow_html=True)
+
+            # High-polish HTML SaaS table body
             table_rows_html = ""
             for idx, m in enumerate(catalog_models):
                 in_p = f"{sym}{m['Input / 1M']:.3f}" if m['Input / 1M'] > 0 else "Free"
@@ -623,18 +579,6 @@ def page_directory():
             render_html(f"""
             <div class="nexus-table-container">
                 <table class="nexus-table">
-                    <thead>
-                        <tr>
-                            <th style="width: 50px;">#</th>
-                            {th_model_html}
-                            {th_lab_html}
-                            {th_ctx_html}
-                            {th_in_html}
-                            {th_out_html}
-                            {th_rate_html}
-                            <th>Capabilities</th>
-                        </tr>
-                    </thead>
                     <tbody>
                         {table_rows_html}
                     </tbody>
