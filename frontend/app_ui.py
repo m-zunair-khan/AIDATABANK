@@ -456,9 +456,36 @@ def page_directory():
     total_models = data.get_kpis(st.session_state.currency)["total_models"]
 
     # Result count & Action bar
-    rc1, rc2, rc3 = st.columns([3, 1.8, 2.4])
+    rc1, rc_sort, rc2, rc3 = st.columns([2.2, 2.0, 1.4, 2.2])
     with rc1:
-        st.markdown(f"<span style='color: #A3A89C; font-size: 0.88rem; font-weight: 500;'>Showing <strong style='color: #EDEFE9;'>{len(catalog_models)}</strong> of <strong style='color: #EDEFE9;'>{total_models}</strong> models</span>", unsafe_allow_html=True)
+        st.markdown(f"<div style='padding-top: 8px; color: #A3A89C; font-size: 0.88rem; font-weight: 500;'>Showing <strong style='color: #EDEFE9;'>{len(catalog_models)}</strong> of <strong style='color: #EDEFE9;'>{total_models}</strong> models</div>", unsafe_allow_html=True)
+    with rc_sort:
+        sort_options = [
+            "Cost: Low to High",
+            "Cost: High to Low",
+            "Context: High to Low",
+            "Context: Low to High",
+            "Rating: High to Low",
+            "Output: Low to High",
+            "Output: High to Low",
+            "Model Name: A to Z",
+            "Model Name: Z to A",
+            "AI Lab: A to Z",
+        ]
+        cur_sort = st.session_state.active_filters.get("sort_by", "Cost: Low to High")
+        if cur_sort not in sort_options:
+            cur_sort = "Cost: Low to High"
+        sel_sort = st.selectbox(
+            "Sort",
+            sort_options,
+            index=sort_options.index(cur_sort),
+            key=f"dir_sort_sel_{st.session_state.filter_counter}",
+            label_visibility="collapsed",
+        )
+        if sel_sort != st.session_state.active_filters.get("sort_by"):
+            st.session_state.active_filters["sort_by"] = sel_sort
+            st.session_state.filter_counter += 1
+            st.rerun()
     with rc2:
         if st.button("Undo Filter", key="dir_undo_btn", help="Undo last filter change", use_container_width=True):
             popped = data.undo_filter_state(st.session_state.session_id)
@@ -513,45 +540,32 @@ def page_directory():
         if dir_t_mode == "Visual Table" or dir_t_mode == "Visual SaaS Table":
             cur_s = st.session_state.active_filters.get("sort_by", "Cost: Low to High")
 
-            def _toggle_col_sort(asc_name: str, desc_name: str, default_desc: bool = False):
+            def _th_hdr(title: str, asc_name: str, desc_name: str = None, is_num: bool = False):
+                arrow = ""
+                is_active_col = False
                 if cur_s == asc_name or (asc_name == "Cost: Low to High" and cur_s in ("Cost: Low to High", "Input: Low to High")):
-                    nxt = desc_name
-                elif cur_s == desc_name or (desc_name == "Context: High to Low" and cur_s in ("Context: High to Low", "Context Window")) or (desc_name == "Rating: High to Low" and cur_s in ("Rating: High to Low", "Model Rating")) or (desc_name == "Cost: High to Low" and cur_s in ("Cost: High to Low", "Input: High to Low")):
-                    nxt = asc_name
-                else:
-                    nxt = desc_name if default_desc else asc_name
-                st.session_state.active_filters["sort_by"] = nxt
-                st.session_state.filter_counter += 1
-                st.rerun()
+                    arrow = " ▲"
+                    is_active_col = True
+                elif desc_name and (
+                    cur_s == desc_name
+                    or (desc_name == "Context: High to Low" and cur_s in ("Context: High to Low", "Context Window"))
+                    or (desc_name == "Rating: High to Low" and cur_s in ("Rating: High to Low", "Model Rating"))
+                    or (desc_name == "Cost: High to Low" and cur_s in ("Cost: High to Low", "Input: High to Low"))
+                ):
+                    arrow = " ▼"
+                    is_active_col = True
+                th_cls = ' class="num"' if is_num else ""
+                th_color = ' style="color: #C8F169; font-weight: 700;"' if is_active_col else ""
+                return f'<th{th_cls}{th_color}>{title}{arrow}</th>'
 
-            def _col_hdr_btn(title: str, asc_name: str, desc_name: str, key: str, default_desc: bool = False):
-                is_asc = cur_s == asc_name or (asc_name == "Cost: Low to High" and cur_s in ("Cost: Low to High", "Input: Low to High"))
-                is_desc = cur_s == desc_name or (desc_name == "Context: High to Low" and cur_s in ("Context: High to Low", "Context Window")) or (desc_name == "Rating: High to Low" and cur_s in ("Rating: High to Low", "Model Rating")) or (desc_name == "Cost: High to Low" and cur_s in ("Cost: High to Low", "Input: High to Low"))
-                lbl = f"{title} ▲" if is_asc else (f"{title} ▼" if is_desc else title)
-                if st.button(lbl, key=key, use_container_width=True, type="primary" if (is_asc or is_desc) else "secondary"):
-                    _toggle_col_sort(asc_name, desc_name, default_desc=default_desc)
+            th_model_html = _th_hdr("Model", "Model Name: A to Z", "Model Name: Z to A")
+            th_lab_html = _th_hdr("Lab", "AI Lab: A to Z", "AI Lab: Z to A")
+            th_ctx_html = _th_hdr("Context", "Context: Low to High", "Context: High to Low", is_num=True)
+            th_in_html = _th_hdr("Input / 1M", "Cost: Low to High", "Cost: High to Low", is_num=True)
+            th_out_html = _th_hdr("Output / 1M", "Output: Low to High", "Output: High to Low", is_num=True)
+            th_rate_html = _th_hdr("Rating", "Rating: Low to High", "Rating: High to Low", is_num=True)
 
-            # In-table clickable column sort headers (replaces separate sort bar above table)
-            st.write("")
-            hdr_cols = st.columns([0.55, 2.35, 1.55, 1.15, 1.25, 1.25, 1.0, 2.0], gap="small")
-            with hdr_cols[0]:
-                st.markdown("<div style='padding: 8px 4px; font-size: 0.75rem; font-weight: 700; color: #6B6E66; text-transform: uppercase;'>#</div>", unsafe_allow_html=True)
-            with hdr_cols[1]:
-                _col_hdr_btn("Model", "Model Name: A to Z", "Model Name: Z to A", "tbl_hdr_model")
-            with hdr_cols[2]:
-                _col_hdr_btn("Lab", "AI Lab: A to Z", "AI Lab: Z to A", "tbl_hdr_lab")
-            with hdr_cols[3]:
-                _col_hdr_btn("Context", "Context: Low to High", "Context: High to Low", "tbl_hdr_ctx", default_desc=True)
-            with hdr_cols[4]:
-                _col_hdr_btn("Input / 1M", "Cost: Low to High", "Cost: High to Low", "tbl_hdr_in")
-            with hdr_cols[5]:
-                _col_hdr_btn("Output / 1M", "Output: Low to High", "Output: High to Low", "tbl_hdr_out")
-            with hdr_cols[6]:
-                _col_hdr_btn("Rating", "Rating: Low to High", "Rating: High to Low", "tbl_hdr_rate", default_desc=True)
-            with hdr_cols[7]:
-                st.markdown("<div style='padding: 8px 4px; font-size: 0.75rem; font-weight: 700; color: #A3A89C; text-transform: uppercase;'>Capabilities</div>", unsafe_allow_html=True)
-
-            # High-polish HTML SaaS table body
+            # High-polish HTML SaaS table
             table_rows_html = ""
             for idx, m in enumerate(catalog_models):
                 in_p = f"{sym}{m['Input / 1M']:.3f}" if m['Input / 1M'] > 0 else "Free"
@@ -579,6 +593,18 @@ def page_directory():
             render_html(f"""
             <div class="nexus-table-container">
                 <table class="nexus-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 50px;">#</th>
+                            {th_model_html}
+                            {th_lab_html}
+                            {th_ctx_html}
+                            {th_in_html}
+                            {th_out_html}
+                            {th_rate_html}
+                            <th>Capabilities</th>
+                        </tr>
+                    </thead>
                     <tbody>
                         {table_rows_html}
                     </tbody>
