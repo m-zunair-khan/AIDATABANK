@@ -2694,84 +2694,33 @@ def page_calculator():
             help="Average response length in tokens"
         )
 
-    f1, f2, f3 = st.columns(3)
+    f1, f2 = st.columns([2, 1])
     with f1:
-        # Currency picker - reuse session currency as default
-        try:
-            all_currencies = data.get_available_currencies()
-        except Exception:
-            all_currencies = ["USD ($)"]
-        cur_default = st.session_state.get("currency", "USD ($)")
-        cur_idx = all_currencies.index(cur_default) if cur_default in all_currencies else 0
-        calc_currency = st.selectbox("Display Currency:", all_currencies, index=cur_idx, key="calc_currency_sel")
-    with f2:
-        free_only = st.checkbox("Show Free Models Only", value=False, key="calc_free_toggle")
-    with f3:
-        try:
-            all_providers = sorted({m["provider_name"] for m in data.get_models(limit=500) if m.get("provider_name")})
-        except Exception:
-            all_providers = []
+        all_providers, _, _ = data.get_filter_options()
         sel_provider = st.selectbox("Filter by Provider (optional):", ["All"] + all_providers, key="calc_provider_sel")
+    with f2:
+        st.write("")
+        st.write("")
+        free_only = st.checkbox("Show Free Models Only", value=False, key="calc_free_toggle")
 
     st.divider()
 
-    # ---- Calculation ----
-    monthly_requests = daily_requests * 30
-    yearly_requests = daily_requests * 365
-
-    try:
-        # Fetch all models with pricing
-        raw_models = data.get_models(limit=500)
-    except Exception:
-        raw_models = []
-
-    rows = []
-    for m in raw_models:
-        if free_only and not m.get("is_free"):
-            continue
-        if sel_provider != "All" and m.get("provider_name") != sel_provider:
-            continue
-
-        in_p = m.get("input_price_per_1m", 0.0) or 0.0
-        out_p = m.get("output_price_per_1m", 0.0) or 0.0
-
-        # Monthly cost in USD
-        monthly_usd = monthly_requests * (
-            (avg_input_tokens / 1_000_000) * in_p +
-            (avg_output_tokens / 1_000_000) * out_p
-        )
-        yearly_usd = monthly_usd * 12
-
-        # Convert to selected currency
-        try:
-            monthly_disp = data.convert_price(monthly_usd, calc_currency)
-            yearly_disp = data.convert_price(yearly_usd, calc_currency)
-            fmt_monthly = data.format_price_display(monthly_disp, calc_currency)
-            fmt_yearly = data.format_price_display(yearly_disp, calc_currency)
-        except Exception:
-            monthly_disp = monthly_usd
-            yearly_disp = yearly_usd
-            fmt_monthly = f"${monthly_usd:,.2f}"
-            fmt_yearly = f"${yearly_usd:,.2f}"
-
-        rows.append({
-            "Model": m.get("version_name", ""),
-            "Provider": m.get("provider_name", ""),
-            "Input $/1M (USD)": in_p,
-            "Output $/1M (USD)": out_p,
-            "Monthly Cost": fmt_monthly,
-            "Yearly Cost": fmt_yearly,
-            "_monthly_num": monthly_disp,
-            "_is_free": bool(m.get("is_free")),
-        })
+    # ---- Calculation (delegated to backend data_layer) ----
+    calc_currency = st.session_state.get("currency", "USD ($)")
+    rows = data.calculate_model_costs(
+        daily_requests=daily_requests,
+        avg_input_tokens=avg_input_tokens,
+        avg_output_tokens=avg_output_tokens,
+        currency=calc_currency,
+        provider_filter=sel_provider,
+        free_only=free_only,
+    )
 
     if not rows:
         st.info("No models match the selected filters.")
         return
 
-    rows.sort(key=lambda x: x["_monthly_num"])
-
-    st.markdown(f"#### Cost Estimates — {len(rows)} Models  ·  {daily_requests:,} req/day  ·  {avg_input_tokens:,} in / {avg_output_tokens:,} out tokens")
+    st.markdown(f"#### Cost Estimates ({calc_currency}) — {len(rows)} Models  ·  {daily_requests:,} req/day  ·  {avg_input_tokens:,} in / {avg_output_tokens:,} out tokens")
 
     # ---- Summary KPIs ----
     cheapest = rows[0]
@@ -2806,7 +2755,7 @@ def page_calculator():
 
     # ---- Full Table ----
     st.markdown("#### Full Results Table")
-    df_table = pd.DataFrame(rows)[["Model", "Provider", "Input $/1M (USD)", "Output $/1M (USD)", "Monthly Cost", "Yearly Cost"]]
+    df_table = pd.DataFrame(rows)[["Model", "Provider", "Input / 1M", "Output / 1M", "Monthly Cost", "Yearly Cost"]]
     st.dataframe(df_table, use_container_width=True, hide_index=True)
 
     # ---- Export (login required) ----

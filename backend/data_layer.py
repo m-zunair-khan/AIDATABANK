@@ -1369,3 +1369,58 @@ def get_analytics(
         chart_meta = {"type": "bar", "x": "Models", "y": "Country / Region", "title": "Models by Host Jurisdiction"}
 
     return rows, kpis, chart_meta
+
+
+def calculate_model_costs(
+    daily_requests: int,
+    avg_input_tokens: int,
+    avg_output_tokens: int,
+    currency: str = "USD ($)",
+    provider_filter: str = "All",
+    free_only: bool = False,
+) -> List[Dict[str, Any]]:
+    """Compute monthly and yearly cost estimates across all catalog models in the requested currency."""
+    filters: Dict[str, Any] = {}
+    if free_only:
+        filters["free"] = True
+    if provider_filter and provider_filter != "All":
+        filters["providers"] = [provider_filter]
+
+    models = get_models(filters=filters, sort="Cost: Low to High", currency=currency)
+    monthly_requests = int(daily_requests) * 30
+    in_tok = int(avg_input_tokens)
+    out_tok = int(avg_output_tokens)
+
+    rows: List[Dict[str, Any]] = []
+    for m in models:
+        in_usd = float(m.get("input_price_usd") or 0.0)
+        out_usd = float(m.get("output_price_usd") or 0.0)
+
+        monthly_usd = monthly_requests * (
+            (in_tok / 1_000_000) * in_usd + (out_tok / 1_000_000) * out_usd
+        )
+        yearly_usd = monthly_usd * 12
+
+        monthly_disp = convert_price(monthly_usd, currency)
+        if monthly_disp is None:
+            monthly_disp = monthly_usd
+        yearly_disp = convert_price(yearly_usd, currency)
+        if yearly_disp is None:
+            yearly_disp = yearly_usd
+
+        in_disp = float(m.get("Input / 1M") or 0.0)
+        out_disp = float(m.get("Output / 1M") or 0.0)
+
+        rows.append({
+            "Model": m.get("Model", ""),
+            "Provider": m.get("provider_name", ""),
+            "Input / 1M": format_price_display(in_disp, currency),
+            "Output / 1M": format_price_display(out_disp, currency),
+            "Monthly Cost": format_price_display(monthly_disp, currency),
+            "Yearly Cost": format_price_display(yearly_disp, currency),
+            "_monthly_num": float(monthly_disp),
+            "_is_free": bool(m.get("is_free")),
+        })
+
+    rows.sort(key=lambda x: x["_monthly_num"])
+    return rows
