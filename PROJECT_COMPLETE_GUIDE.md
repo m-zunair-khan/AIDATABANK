@@ -1,27 +1,25 @@
 # NEXUS AI (`AIDATABANK`) — Complete Project Guide
 
-> **What this file is:** A complete, easy-to-understand guide to **everything** in our project — what it does, who uses it, how the **Frontend, Backend, DSA Engine, and Database** work together, and what every folder and file is for.
+> **What this file is:** A complete, easy-to-understand guide to **everything** in our project — what it does, who uses it, how the **Frontend, Backend, Auth, DSA Engine, and Database** work together, and what every folder and file does.
 
 ---
 
 ## 1. What Is This Project?
 
-**NEXUS AI (`AIDATABANK`)** is an **AI Model Registry & Comparison Platform**.  
-Think of it like **GSMArena or IMDb, but for AI models** (like ChatGPT/GPT, Claude, Gemini, Llama, DeepSeek, Mistral, Qwen, Grok, and Cohere).
+**NEXUS AI (`AIDATABANK`)** is an **AI Model Registry, Cost Estimator & Comparison Platform**.  
+Think of it like **GSMArena or IMDb, but for AI models** (GPT, Claude, Gemini, Llama, DeepSeek, Mistral, Qwen, Grok, and Cohere).
 
-Instead of visiting 9 different AI company websites to check prices, context limits, coding scores, or bug reports, NEXUS AI puts **100 AI models** into one clean, searchable dashboard backed by a **17-table relational database (DBMS)** and **custom Data Structures & Algorithms (DSA)**.
+Instead of visiting 9 different AI company websites to check prices, context limits, coding/math scores, or bug reports, NEXUS AI puts **209 AI models** into one clean, searchable web app backed by a **19-table relational database (DBMS)**, **live official APIs**, **role-based authentication**, and **custom Data Structures & Algorithms (DSA)**.
 
 ---
 
-## 2. Who Will Use It? (Target Users & Use Cases)
+## 2. Who Will Use It? (Users & Permissions)
 
-| User Type | Why They Use NEXUS AI |
+| Role | What They Can Do |
 | :--- | :--- |
-| **Software Developers & Startups** | Compare API pricing (input/output cost per 1M tokens) in their local currency (USD, PKR, EUR, etc.), check rate limits, and pick the cheapest model that supports tool calling or JSON output. |
-| **AI / ML Engineers & Researchers** | Check real benchmark scores (SWE-bench Verified coding scores, Chatbot Arena Elo, MMLU, HumanEval, GPQA) and compare models side-by-side. |
-| **Product Managers & Businesses** | Use the **Use-Case Matcher** to find the best AI model for a specific job (like Customer Support or Financial Analysis) within a set budget. |
-| **Community Users** | Read or submit **1–5 star reviews** and report bugs (hallucinations, timeouts, formatting errors). |
-| **Platform Admins** | Moderate user reviews (approve/reject), update bug report statuses (`open` → `resolved`), and monitor database/cache health. |
+| **Guests (No Sign-In Needed)** | Browse all **209 models**, filter by lab/capabilities (including **Image Gen**), compare 2–4 models, check Leaderboards, use the **Cost Calculator** & **Cost Matcher**, and view Analytics. |
+| **Signed-In Users** | Everything Guests can do, **plus**: submit **1–5 star reviews**, report **bugs/incidents**, **export CSV / JSON** reports, and manage their **Profile & Password** (staying signed in for 30 days across browser refreshes). |
+| **Platform Admins** | Everything Users can do, **plus**: access the **Admin Panel** to approve/reject reviews, triage bug reports (`open` → `resolved`), sync new models from **OpenRouter** and live scores from **4 official benchmark feeds**, archive/restore models, and view user & search analytics. |
 
 ---
 
@@ -32,95 +30,110 @@ Our project is organized into **4 clean layers**:
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ 1. FRONTEND (Streamlit UI) — frontend/app_ui.py + frontend/styles.py    │
-│    7 interactive pages, dark "Ink + Acid Lime" theme, charts & tables   │
+│    11 pages (Models, Compare, Leaderboard, Cost Calculator, Matcher,    │
+│    Reviews, Analytics, Sign In/Up, My Profile, Admin Panel)             │
 └───────────────────────────────┬─────────────────────────────────────────┘
                                 │ calls
 ┌───────────────────────────────▼─────────────────────────────────────────┐
-│ 2. BACKEND & API — backend/data_layer.py + backend/api.py (FastAPI)     │
-│    Business logic, live currency converter, REST endpoints (/docs)      │
+│ 2. BACKEND, AUTH & API — backend/data_layer.py + backend/auth.py +      │
+│    backend/api.py (FastAPI)                                             │
+│    Cost math, live 166-currency FX, PBKDF2 login + 30-day sessions      │
 └──────────────┬───────────────────────────────────────────┬──────────────┘
                │ uses                                      │ queries
 ┌──────────────▼──────────────────┐         ┌──────────────▼──────────────┐
 │ 3. DSA ENGINE — dsa/ +          │         │ 4. DATABASE (DBMS) — db/    │
 │    backend/services/dsa_manager │         │    MySQL 8 (Aiven Cloud) +  │
 │    Trie, HashTable, Stack,      │         │    SQLite local fallback    │
-│    Queue, Heaps, Merge/QuickSort│         │    17 Tables, 6 Views,      │
+│    Queue, Heaps, Merge/QuickSort│         │    19 Tables, 6 Views,      │
 │    Binary/Fuzzy Search          │         │    3 Triggers, 5 Procedures │
 └─────────────────────────────────┘         └─────────────────────────────┘
 ```
 
-### Step-by-Step: What Happens When a User Opens the App?
-1. User runs `streamlit run app.py` (which launches `frontend/app_ui.py`).
+### Step-by-Step: What Happens When Someone Opens the App?
+1. The app starts via `app.py`, which launches `frontend/app_ui.py`.
 2. `db/connection.py` connects to **Aiven Cloud MySQL 8** over SSL. (If offline, it automatically switches to `db/ai_registry.db` SQLite).
-3. `backend/services/dsa_manager.py` loads the 100 models into an in-memory **Trie** (for instant autocomplete) and a **sorted list** (for binary search).
-4. `backend/data_layer.py` fetches **live currency rates** from `https://open.er-api.com/v6/latest/USD` (cached for 1 hour).
-5. The user browses, searches, filters, compares, or submits a review/bug report — and everything updates live!
+3. If the user already has a `?sid=` session token in the URL, `backend/auth.py` checks `user_sessions` and keeps them signed in automatically across browser refreshes.
+4. `backend/services/dsa_manager.py` loads the **209 models** into an in-memory **Trie** (instant autocomplete) and a **sorted list** (fast range/binary search).
+5. `backend/data_layer.py` fetches **live currency rates** from `https://open.er-api.com/v6/latest/USD` (166 currencies, cached for 1 hour).
+6. All database prices stay in USD and convert dynamically to whichever **Billing Currency** the user selects in the top-right dropdown.
 
 ---
 
 ## 4. Detailed Breakdown of Every Layer
 
 ### Layer 1: Frontend (`frontend/` & `app.py`)
-- **`app.py` (Root entry point):** Thin launcher that runs `frontend/app_ui.py` (used by `streamlit run app.py` and Streamlit Cloud).
-- **`frontend/styles.py`:** Custom dark **"Ink + Acid Lime"** design system, CSS styling, country flag formatters, and Altair chart theme.
-- **`frontend/app_ui.py`:** The main web app with **7 pages**:
-  1. **Frontier Model Directory (`page_directory`):** Search bar with live **Trie autocomplete pills**, quick preset filters (`All`, `Cheapest`, `Largest Context`, `Best Rated`, `Tool Calling`, `Reasoning`), multi-filter sidebar, **Merge Sort / Quick Sort** selector, and Table/Card view.
-  2. **Compare Models (`page_compare`):** Side-by-side comparison of 2–4 models across pricing, context window, capabilities, and benchmark radar/bar charts.
+- **`app.py`:** Thin launcher that runs `frontend/app_ui.py` (used by `streamlit run app.py` and Streamlit Cloud).
+- **`frontend/styles.py`:** Custom dark **"Ink + Acid Lime"** design system, CSS table/badge styling, country flag formatters, and Altair chart theme (with `labelLimit=350` so long model names never get cut off).
+- **`frontend/app_ui.py`:** The main web app with **11 pages**:
+  1. **Models (`page_directory`):** Search bar with instant autocomplete pills, preset buttons (`All`, `Cheapest`, `Largest context`, `Best rated`, `Tool calling`, `Reasoning`, `Image Gen`), multi-filters (`AI Lab`, `Capabilities`, `Max Price`, `Min Context`), **Sort dropdown** + clean HTML table with ▲▼ sort indicators, Table / Cards view, and **Undo Filter**.
+  2. **Compare (`page_compare`):** Side-by-side comparison of 2–4 models across pricing, context window, capabilities, and benchmark charts.
   3. **Leaderboard (`page_leaderboard`):** Top rankings across 5 tabs: Score, Cost, Context, Rating, and All Metrics.
-  4. **Model Profile (`page_profile`):** Deep dive into any single model across 6 tabs: Overview, Pricing, Benchmarks, Use Cases, Reviews, and Incidents.
-  5. **Use-Case Matcher (`page_matcher`):** Pick a job (Coding, Finance, Customer Support, etc.), set max budget & minimum context, and get ranked recommendations.
-  6. **Reviews & Incidents (`page_reviews`):** View bug/incident ledger, read community reviews, and submit new reviews or error reports.
-  7. **Analytics (`page_analytics`):** System-wide charts, provider statistics, benchmark matrix, and live DB/DSA diagnostics.
+  4. **Profile (`page_profile`):** Deep dive into any single model across 6 tabs: Overview, Pricing, Benchmarks, Use Cases, Reviews, and Incidents.
+  5. **Cost Calculator (`page_calculator`):** Enter expected **Daily Requests**, **Avg Input Tokens**, and **Avg Output Tokens** to calculate Monthly & Yearly costs across all 209 models (with provider/free filters, bar chart, and login-gated CSV/JSON export) in your selected top-right **Billing Currency**.
+  6. **Cost Matcher (`page_matcher`):** Pick a job (Coding, Finance, Image Generation & Visual Creation, Customer Support, etc.), set max budget & minimum context, and get ranked model recommendations.
+  7. **Audit & Incidents (`page_reviews`):** View bug/incident reports and community reviews (guests can browse; signed-in users can submit new reviews or bug reports).
+  8. **Analytics (`page_analytics`):** System-wide charts, saved report presets, provider statistics, and benchmark matrix.
+  9. **Sign In / Account (`page_account`):** Switch between Guest Mode, Sign In, or Create Free Account.
+  10. **My Profile (`page_profile_settings`, logged-in users only):** Update your email, change your password, and view your submitted reviews and bug reports.
+  11. **Admin Panel (`page_admin`, admins only):** 5 tabs:
+      - *Pending Reviews* (approve or reject user reviews)
+      - *Incident Triage* (update bug statuses)
+      - *Catalog & Benchmark Sync* (**Run Live Benchmark Sync Now**, **Sync New Models (OpenRouter API)**, Official vs Seeded status table, Add Model, Archive/Restore/Delete models)
+      - *Users & Diagnostics* (clear cache, rebuild search index, view users & table counts)
+      - *Activity Analytics* (top search keywords, daily search volume, most-compared model pairs)
 
 ---
 
-### Layer 2: Backend & REST API (`backend/` & `main.py`)
-The backend serves **both** the Streamlit UI (via `backend/data_layer.py`) and external/frontend clients (via **FastAPI** in `backend/api.py`):
-
-- **`main.py`:** Exposes `app` from `backend/api.py` so you can run `uvicorn main:app --reload --port 8000` and open Swagger docs at `http://localhost:8000/docs`.
-- **`backend/data_layer.py`:** The main bridge between the UI, Database, and DSA Engine. Also fetches live currency exchange rates from `open.er-api.com` (166 currencies, 1-hour cache).
+### Layer 2: Backend, Auth & REST API (`backend/` & `main.py`)
+- **`backend/data_layer.py`:** Central business-logic layer connecting the UI, Database, and DSA Engine. Handles model filtering (`image_gen_only`, price caps, capabilities), **Cost Calculator** math (`calculate_model_costs`), leaderboards, recommendations, and live currency conversion (`open.er-api.com`).
+- **`backend/auth.py`:** Full authentication & admin module:
+  - Salted **PBKDF2-HMAC-SHA256** password hashing (120,000 iterations).
+  - Persistent **30-day session tokens** stored in `user_sessions` (SHA-256 hashed) so page refreshes don't log you out.
+  - Profile email/password updates, user activity history, soft-delete (`archive_model_admin` / `restore_model_admin`), benchmark sync status, and search/comparison analytics.
+  - Keeps local SQLite synced automatically whenever MySQL is active.
 - **`backend/currencies.py`:** Offline backup dictionary of currency symbols and fallback rates.
-- **`backend/api.py` & `backend/routes/` (7 API Route Modules):**
-  - `models.py` (`/api/models`): List, search, Trie autocomplete, Top-K (`Heap`), price-range (`Binary Search`), get by ID, add, delete.
-  - `providers.py` (`/api/providers`): List, get details, full 3-part provider report (`sp_provider_report`), create, update, delete.
-  - `benchmarks.py` (`/api/benchmarks`): List benchmarks, summary view, leaderboard, model scores, add score.
-  - `compare.py` (`/api/compare`): Multi-model comparison, recommendation engine (`sp_recommend_model`), and stored-procedure compare (`sp_compare_models`).
-  - `reviews.py` (`/api/reviews`): Get/post reviews, FIFO moderation queue (`next`, `peek`, `approve`, `reject`), get/post/update error reports.
-  - `search.py` (`/api/search`): Advanced search, filter **Undo Stack**, search history **LinkedList**, recently viewed **CircularQueue**, and **DoublyLinkedList** back/forward browsing.
-  - `admin.py` (`/api/admin`): System stats, cache stats/clear, rebuild DSA indexes, and academic summaries (`/dsa-summary`, `/dbms-summary`).
-- **`backend/services/backend_service.py`:** Helper service layer connecting routes with `dsa_manager`.
+- **`main.py` & `backend/api.py` & `backend/routes/` (7 FastAPI Route Modules):**
+  Optional REST API (`uvicorn main:app --reload --port 8000` → Swagger UI at `/docs`):
+  - `models.py` (`/api/models`), `providers.py` (`/api/providers`), `benchmarks.py` (`/api/benchmarks`), `compare.py` (`/api/compare`), `reviews.py` (`/api/reviews`), `search.py` (`/api/search`), `admin.py` (`/api/admin`).
+- **`backend/services/backend_service.py`:** Helper SQL service layer connecting routes and `data_layer.py` with `dsa_manager`.
 
 ---
 
 ### Layer 3: Custom DSA Engine (`dsa/` & `backend/services/dsa_manager.py`)
-Every Data Structure and Algorithm in `dsa/` is **written from scratch in pure Python** (no shortcuts) and actively used in the app:
+Every Data Structure and Algorithm in `dsa/` is **written from scratch in pure Python** and used inside the app:
 
-| File in `dsa/` | Data Structure / Algorithm | Where It Is Used in Our Project |
+| File in `dsa/` | Data Structure / Algorithm | Where It Is Used |
 | :--- | :--- | :--- |
 | `trie.py` | **Trie (Prefix Tree)** | Instant model-name autocomplete suggestions as you type. |
-| `hash_table.py` | **Separate-Chaining Hash Table** | Caches frequent DB query results in memory with TTL (5 min) for fast repeat loads. |
-| `stack.py` | **Stack (LIFO)** | **Filter Undo** — lets users undo their last applied search filters. |
-| `queue_ds.py` | **Queue (FIFO)** | **Review Moderation Queue** — admins review pending user reviews in first-come-first-served order. |
-| `circular_queue.py` | **Circular Queue (Ring Buffer)** | **Recently Viewed Models** — keeps the last 10 viewed models without growing forever. |
-| `doubly_linked_list.py` | **Doubly Linked List** | **Browsing History** — supports Back / Forward navigation between model profiles. |
+| `hash_table.py` | **Separate-Chaining Hash Table** | Caches frequent DB query results in memory (5-min TTL) for fast repeat loads. |
+| `stack.py` | **Stack (LIFO)** | **Undo Filter** — lets users undo their last applied filter change. |
+| `queue_ds.py` | **Queue (FIFO)** | **Review Moderation Queue** — processes pending reviews in first-come-first-served order. |
+| `circular_queue.py` | **Circular Queue (Ring Buffer)** | **Recently Viewed Models** — stores the last 10 viewed models in fixed memory. |
+| `doubly_linked_list.py` | **Doubly Linked List** | **Browsing History** — Back / Forward navigation between model profiles. |
 | `linked_list.py` | **Singly Linked List** | Stores chronological **Search Query History** per session. |
-| `priority_queue.py` | **Min-Heap & Max-Heap** | **Top-K Extraction** (`top_k`) — quickly pulls top N cheapest, highest-rated, or largest-context models. |
-| `sorting.py` | **Merge Sort & Quick Sort** | Sorts model directory results (`O(n log n)`) — user can even switch algorithms in the UI. |
+| `priority_queue.py` | **Min-Heap & Max-Heap** | **Top-K Extraction** — quickly pulls top N cheapest, highest-rated, or largest-context models. |
+| `sorting.py` | **Merge Sort & Quick Sort** | Sorts catalog results (`O(n log n)`). |
 | `searching.py` | **Binary Search, Linear & Fuzzy Search** | `binary_search_range` for fast price-range filtering; `fuzzy_search` for typo-tolerant search. |
 
 ---
 
-### Layer 4: Database (`db/`)
+### Layer 4: Database & Live Sync (`db/`)
 *(See [DATABASE_ARCHITECTURE_GUIDE.md](file:///D:/dbms%20proejcct/DATABASE_ARCHITECTURE_GUIDE.md) for the full table-by-table breakdown.)*
 
-- **`db/connection.py`:** Connects to **MySQL 8.x on Aiven Cloud** (using `.env` / Streamlit Secrets + `ca.pem` SSL), with automatic fallback to **`db/ai_registry.db` (SQLite)** if offline.
-- **`db/sql/schema.sql`:** Creates all **17 normalized (3NF) tables** (`providers`, `model_families`, `model_versions`, `pricing_history`, `api_endpoints`, `capabilities`, `model_capabilities`, `benchmarks`, `benchmark_scores`, `use_cases`, `model_use_cases`, `tags`, `model_tags`, `user_reviews`, `error_reports`, `comparison_logs`, `search_logs`).
-- **`db/sql/views.sql`:** **6 SQL Views** (`v_model_full_details`, `v_top_rated_models`, `v_free_models`, `v_model_benchmark_summary`, `v_provider_statistics`, `v_model_comparison_ready`).
-- **`db/sql/triggers.sql`:** **3 Triggers** (block negative prices, clean/validate review ratings, auto-stamp `resolved_at` when bugs are resolved).
-- **`db/sql/procedures.sql`:** **5 Stored Procedures** (`sp_search_models`, `sp_compare_models`, `sp_get_top_models`, `sp_recommend_model`, `sp_provider_report`).
-- **`db/sql/indexes.sql`:** **16 Indexes** (15 B-Tree + 1 `FULLTEXT` index).
-- **`db/seed.py` & `db/model_catalog.json`:** Populates all 17 tables with 100 models, 9 providers, 10 benchmarks, capabilities, reviews, and error reports.
-- **`db/sync_benchmarks.py`:** Fetches **real live scores** from **SWE-bench Verified** (6 matched models) and **LMArena Chatbot Arena Elo** (14 matched models) and updates both MySQL and SQLite.
+- **`db/connection.py`:** Connects to **MySQL 8.x on Aiven Cloud** (with SSL `ca.pem`), automatically falling back to **`db/ai_registry.db` (SQLite)** if offline.
+- **`db/sql/`:**
+  - `schema.sql` — 17 core 3NF tables (plus `users` and `user_sessions` created by `backend/auth.py` = **19 tables total**).
+  - `views.sql` — 6 SQL Views.
+  - `triggers.sql` — 3 Triggers.
+  - `procedures.sql` — 5 Stored Procedures.
+  - `indexes.sql` — 16 Indexes (15 B-Tree + 1 `FULLTEXT`).
+- **`db/seed.py` & `db/model_catalog.json`:** Initial database seeder (100 models, 9 providers, 10 benchmarks, reviews, incidents).
+- **`db/sync_models.py`:** Connects to the **OpenRouter API** (`https://openrouter.ai/api/v1/models`) to import new models from our 9 providers without duplicates (bringing the catalog to **209 models** including **10 image-generation models**), updates both MySQL and SQLite, and rebuilds DSA indexes.
+- **`db/sync_benchmarks.py`:** Pulls **377 live official benchmark scores** from:
+  - **SWE-bench Verified** (GitHub `leaderboards.json`)
+  - **LMArena / Chatbot Arena Elo** (GitHub `scores.json`)
+  - **EvalPlus** (GitHub `results.json` → **HumanEval**)
+  - **Epoch AI** (`benchmark_data.zip` → **GPQA Diamond**, **AIME 2024**, **ARC-AGI**, **MATH**, **MMLU**, **GSM8K**)
 
 ---
 
@@ -131,10 +144,10 @@ Every Data Structure and Algorithm in `dsa/` is **written from scratch in pure P
 | `config.py` | Loads DB credentials, SQLite path, and DSA settings from `.env` or Streamlit Secrets. |
 | `.env` / `ca.pem` | Private database credentials and Aiven SSL certificate (not pushed to GitHub). |
 | `.streamlit/config.toml` | Streamlit Cloud & theme configuration (`headless = true`). |
-| `requirements.txt` | Clean Python dependencies list (`streamlit`, `fastapi`, `uvicorn`, `mysql-connector-python`, `pandas`, `altair`, `requests`, etc.). |
-| `test_data.py` | 11-step automated verification suite testing pricing, filters, comparison, leaderboard, recommendations, analytics, and schema counts. |
+| `requirements.txt` | Python dependencies (`streamlit`, `fastapi`, `uvicorn`, `mysql-connector-python`, `pandas`, `altair`, `requests`, etc.). |
+| `test_data.py` | 11-step automated test suite verifying pricing, filters, comparison, leaderboard, recommendations, analytics, and schema counts. |
 | `test_api.py` | Automated tests for FastAPI endpoints. |
-| `run.bat` / `run_frontend.bat` | One-click Windows batch launchers for starting the backend, frontend, or seeding the DB. |
+| `run.bat` / `run_frontend.bat` | One-click Windows batch launchers for starting the app or backend. |
 
 ---
 
@@ -148,12 +161,16 @@ Every Data Structure and Algorithm in `dsa/` is **written from scratch in pure P
    ```powershell
    .\venv\Scripts\uvicorn.exe main:app --reload --port 8000
    ```
-   Then open `http://localhost:8000/docs` for interactive Swagger API docs.
-3. **Sync Latest Real Benchmark Scores:**
+   Then open `http://localhost:8000/docs` for Swagger API docs.
+3. **Sync New Models from OpenRouter API:**
+   ```powershell
+   .\venv\Scripts\python.exe db\sync_models.py
+   ```
+4. **Sync Latest Official Benchmark Scores:**
    ```powershell
    .\venv\Scripts\python.exe db\sync_benchmarks.py
    ```
-4. **Run Data Layer Tests:**
+5. **Run Data Layer Tests:**
    ```powershell
    .\venv\Scripts\python.exe test_data.py
    ```
