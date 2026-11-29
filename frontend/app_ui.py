@@ -94,6 +94,43 @@ if "auth_user" not in st.session_state:
 if "auth_role" not in st.session_state:
     st.session_state.auth_role = "guest"
 
+if "auth_token" not in st.session_state:
+    st.session_state.auth_token = None
+
+# Restore login session across browser refreshes via DB-backed ?sid= token
+if not st.session_state.get("auth_user") and "sid" in st.query_params:
+    _restored_user = auth.validate_session_token(st.query_params.get("sid", ""))
+    if _restored_user:
+        st.session_state.auth_user_id = _restored_user["user_id"]
+        st.session_state.auth_user = _restored_user["username"]
+        st.session_state.auth_role = _restored_user["role"]
+        st.session_state.auth_token = st.query_params.get("sid")
+    else:
+        st.query_params.pop("sid", None)
+elif st.session_state.get("auth_user") and st.session_state.get("auth_token"):
+    if st.query_params.get("sid") != st.session_state.auth_token:
+        st.query_params["sid"] = st.session_state.auth_token
+
+
+def _set_auth_session(user_info: dict) -> None:
+    """Persist authenticated user in session_state and URL query param."""
+    token = auth.create_session_token(user_info["user_id"])
+    st.session_state.auth_user_id = user_info["user_id"]
+    st.session_state.auth_user = user_info["username"]
+    st.session_state.auth_role = user_info["role"]
+    st.session_state.auth_token = token
+    st.query_params["sid"] = token
+
+
+def _clear_auth_session() -> None:
+    """Revoke DB session token and reset session_state to Guest Mode."""
+    auth.revoke_session_token(st.session_state.get("auth_token"))
+    st.session_state.auth_user_id = None
+    st.session_state.auth_user = None
+    st.session_state.auth_role = "guest"
+    st.session_state.auth_token = None
+    st.query_params.pop("sid", None)
+
 
 def is_logged_in() -> bool:
     return bool(st.session_state.get("auth_user"))
@@ -2232,9 +2269,7 @@ def page_account():
         b1, b2, b3, _ = st.columns([1.5, 1.5, 1.5, 2])
         with b1:
             if st.button("Sign Out (Switch to Guest)", type="primary", use_container_width=True):
-                st.session_state.auth_user_id = None
-                st.session_state.auth_user = None
-                st.session_state.auth_role = "guest"
+                _clear_auth_session()
                 st.rerun()
         with b2:
             if st.button("My Profile & Settings", use_container_width=True):
@@ -2254,9 +2289,7 @@ def page_account():
             if l_btn:
                 ok, msg, user_info = auth.authenticate_user(l_user, l_pass)
                 if ok and user_info:
-                    st.session_state.auth_user_id = user_info["user_id"]
-                    st.session_state.auth_user = user_info["username"]
-                    st.session_state.auth_role = user_info["role"]
+                    _set_auth_session(user_info)
                     st.success(msg)
                     st.rerun()
                 else:
@@ -2275,9 +2308,7 @@ def page_account():
                 else:
                     ok, msg, user_info = auth.register_user(s_user, s_pass, s_email)
                     if ok and user_info:
-                        st.session_state.auth_user_id = user_info["user_id"]
-                        st.session_state.auth_user = user_info["username"]
-                        st.session_state.auth_role = user_info["role"]
+                        _set_auth_session(user_info)
                         st.success(msg)
                         st.rerun()
                     else:

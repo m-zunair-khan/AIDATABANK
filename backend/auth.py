@@ -8,6 +8,7 @@ Provides:
 - Automatic `users` table initialization & default admin seeding (MySQL + SQLite)
 - Admin-only moderation helpers (approve/reject reviews, resolve incidents, list users)
 """
+import datetime
 import hashlib
 import hmac
 import os
@@ -78,6 +79,32 @@ def ensure_users_table() -> None:
             fetch_all=False,
         )
 
+    if db.is_mysql():
+        db.execute_query(
+            """
+            CREATE TABLE IF NOT EXISTS user_sessions (
+                token_hash VARCHAR(64) PRIMARY KEY,
+                user_id    INT         NOT NULL,
+                expires_at DATETIME    NOT NULL,
+                created_at TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_user_sessions_uid (user_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """,
+            fetch_all=False,
+        )
+    else:
+        db.execute_query(
+            """
+            CREATE TABLE IF NOT EXISTS user_sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id    INTEGER NOT NULL,
+                expires_at TEXT    NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """,
+            fetch_all=False,
+        )
+
     # Ensure default admin exists
     existing_admin = db.execute_query(
         "SELECT user_id FROM users WHERE username = %s",
@@ -115,6 +142,16 @@ def ensure_users_table() -> None:
                     "INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, 'admin')",
                     (_DEFAULT_ADMIN_USER, "admin@nexusai.local", admin_hash),
                 )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_sessions (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id    INTEGER NOT NULL,
+                    expires_at TEXT    NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
             conn.commit()
         finally:
             conn.close()
@@ -156,6 +193,22 @@ def register_user(
         row = db.execute_query("SELECT user_id FROM users WHERE username = %s", (uname,), fetch_one=True)
         uid = row["user_id"] if row else None
 
+    # Keep SQLite fallback synced when MySQL is active
+    if db.is_mysql() and settings.SQLITE_PATH.exists():
+        try:
+            conn = sqlite3.connect(str(settings.SQLITE_PATH), timeout=15)
+            cur = conn.cursor()
+            cur.execute("SELECT user_id FROM users WHERE username = ?", (uname,))
+            if not cur.fetchone():
+                cur.execute(
+                    "INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, 'user')",
+                    (uname, mail, pw_hash),
+                )
+            conn.commit()
+            conn.close()
+        except Exception:
+            pass
+
     return True, "Account created successfully!", {
         "user_id": uid,
         "username": uname,
@@ -186,6 +239,74 @@ def authenticate_user(username: str, password: str) -> Tuple[bool, str, Optional
         "email": row.get("email"),
         "role": row.get("role", "user"),
     }
+
+
+def create_session_token(user_id: int, ttl_days: int = 7) -> str:
+    """Create a persistent DB-backed session token so logins survive browser refreshes."""
+    ensure_users_table()
+    token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires_at = (
+        datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=ttl_days)
+    ).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        db.execute_query(
+            "INSERT INTO user_sessions (token_hash, user_id, expires_at) VALUES (%s, %s, %s)",
+            (token_hash, user_id, expires_at),
+            fetch_all=False,
+        )
+    except Exception:
+        pass
+    return token
+
+
+def validate_session_token(token: str) -> Optional[Dict[str, Any]]:
+    """Validate a session token and return the user dict if active and unexpired."""
+    if not token or not isinstance(token, str):
+        return None
+    ensure_users_table()
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    now_str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        row = db.execute_query(
+            """
+            SELECT u.user_id, u.username, u.email, u.role, s.expires_at
+            FROM user_sessions s
+            JOIN users u ON s.user_id = u.user_id
+            WHERE s.token_hash = %s
+            """,
+            (token_hash,),
+            fetch_one=True,
+        )
+        if not row:
+            return None
+        exp = str(row.get("expires_at", ""))
+        if exp and exp < now_str:
+            revoke_session_token(token)
+            return None
+        return {
+            "user_id": row["user_id"],
+            "username": row["username"],
+            "email": row.get("email"),
+            "role": row.get("role", "user"),
+        }
+    except Exception:
+        return None
+
+
+def revoke_session_token(token: Optional[str]) -> None:
+    """Delete a session token from the database on sign-out."""
+    if not token:
+        return
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    try:
+        db.execute_query(
+            "DELETE FROM user_sessions WHERE token_hash = %s",
+            (token_hash,),
+            fetch_all=False,
+        )
+    except Exception:
+        pass
 
 
 # -----------------------------------------------------------------------------
