@@ -143,7 +143,7 @@ def test_analytics_and_counts():
 def test_search_c_and_empty():
     print("[10] Testing search 'c' and empty query...")
     all_models = data.get_models({"q": ""}, currency="USD ($)")
-    assert len(all_models) == 100, f"Empty search should return all 100 models, got {len(all_models)}"
+    assert len(all_models) >= 100, f"Empty search should return all >=100 models, got {len(all_models)}"
 
     c_models = data.get_models({"q": "c"}, currency="USD ($)")
     assert len(c_models) > 0, "Search 'c' should return non-empty list of models"

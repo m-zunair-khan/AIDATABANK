@@ -2369,12 +2369,24 @@ def page_admin():
                         st.rerun()
 
     with tab_catalog:
-        st.markdown("#### Live Benchmark Sync (SWE-bench Verified & LMArena Elo)")
-        if st.button("Run Live Benchmark Sync Now", type="primary", key="adm_sync_bench_btn"):
-            from db.sync_benchmarks import sync_live_benchmarks
-            with st.spinner("Fetching official SWE-bench & LMArena leaderboards..."):
-                res = sync_live_benchmarks()
-            st.success(f"Synced {res['swe_bench_updated']} SWE-bench + {res['lmarena_updated']} LMArena scores ({res['db_mode']}).")
+        st.markdown("#### Live Catalog & Benchmark Sync")
+        sync_c1, sync_c2 = st.columns(2)
+        with sync_c1:
+            if st.button("Run Live Benchmark Sync Now", type="primary", key="adm_sync_bench_btn", use_container_width=True):
+                from db.sync_benchmarks import sync_live_benchmarks
+                with st.spinner("Fetching official SWE-bench & LMArena leaderboards..."):
+                    res = sync_live_benchmarks()
+                st.success(f"Synced {res['swe_bench_updated']} SWE-bench + {res['lmarena_updated']} LMArena scores ({res['db_mode']}).")
+        with sync_c2:
+            if st.button("Sync New Models (OpenRouter API)", key="adm_sync_models_btn", use_container_width=True):
+                from db.sync_models import sync_openrouter_models
+                with st.spinner("Fetching new models from OpenRouter & matching benchmarks..."):
+                    res = sync_openrouter_models()
+                st.success(
+                    f"Added {res['added']} new models ({res['skipped']} skipped) + "
+                    f"{res['swe_bench_updated']} SWE-bench & {res['lmarena_updated']} LMArena scores ({res['db_mode']})."
+                )
+                st.rerun()
 
         st.markdown("**Benchmark Sync Status (Official vs Seeded)**")
         sync_status = auth.get_benchmark_sync_status()
