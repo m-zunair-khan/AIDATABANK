@@ -2023,13 +2023,22 @@ def page_analytics():
     with ps_c3:
         if st.session_state.saved_analytics_presets:
             p_choices = list(st.session_state.saved_analytics_presets.keys())
-            loaded_p = st.selectbox("Load Preset:", p_choices, key="analytics_load_preset_sel", label_visibility="collapsed")
-            if st.button("Apply", key="analytics_apply_preset_btn", use_container_width=True):
-                p_cfg = st.session_state.saved_analytics_presets[loaded_p]
-                st.session_state.analytics_report_sel = p_cfg["report"]
-                st.session_state.analytics_labs_filter = p_cfg["labs"]
-                st.session_state.analytics_group_by_sel = p_cfg["group"]
-                st.rerun()
+            st.selectbox("Load Preset:", p_choices, key="analytics_load_preset_sel", label_visibility="collapsed")
+
+            def _apply_analytics_preset():
+                pname = st.session_state.get("analytics_load_preset_sel")
+                p_cfg = st.session_state.saved_analytics_presets.get(pname)
+                if p_cfg:
+                    st.session_state.analytics_report_sel = p_cfg["report"]
+                    st.session_state.analytics_labs_filter = p_cfg["labs"]
+                    st.session_state.analytics_group_by_sel = p_cfg["group"]
+
+            st.button(
+                "Apply",
+                key="analytics_apply_preset_btn",
+                on_click=_apply_analytics_preset,
+                use_container_width=True,
+            )
 
     st.write("")
 
