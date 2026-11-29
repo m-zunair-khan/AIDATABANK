@@ -2809,15 +2809,23 @@ def page_calculator():
     df_table = pd.DataFrame(rows)[["Model", "Provider", "Input $/1M (USD)", "Output $/1M (USD)", "Monthly Cost", "Yearly Cost"]]
     st.dataframe(df_table, use_container_width=True, hide_index=True)
 
-    # ---- Export (guests can download — calculator is fully open) ----
+    # ---- Export (login required) ----
     st.write("")
     ec1, ec2, _ = st.columns([1.5, 1.5, 4])
-    with ec1:
-        csv_dl = df_table.to_csv(index=False).encode("utf-8")
-        st.download_button("Export CSV", data=csv_dl, file_name="nexus_cost_estimate.csv", mime="text/csv", key="calc_csv_dl")
-    with ec2:
-        json_dl = df_table.to_json(orient="records", indent=2)
-        st.download_button("Export JSON", data=json_dl, file_name="nexus_cost_estimate.json", mime="application/json", key="calc_json_dl")
+    if is_logged_in():
+        with ec1:
+            csv_dl = df_table.to_csv(index=False).encode("utf-8")
+            st.download_button("Export CSV", data=csv_dl, file_name="nexus_cost_estimate.csv", mime="text/csv", key="calc_csv_dl")
+        with ec2:
+            json_dl = df_table.to_json(orient="records", indent=2)
+            st.download_button("Export JSON", data=json_dl, file_name="nexus_cost_estimate.json", mime="application/json", key="calc_json_dl")
+    else:
+        with ec1:
+            if st.button("Sign In to Export CSV", key="calc_csv_gate_btn", use_container_width=True):
+                st.switch_page(nav_pages["account"])
+        with ec2:
+            if st.button("Sign In to Export JSON", key="calc_json_gate_btn", use_container_width=True):
+                st.switch_page(nav_pages["account"])
 
 
 # ==============================================================================
