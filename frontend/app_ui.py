@@ -2615,7 +2615,8 @@ def page_profile_settings():
     render_header(
         "account",
         "My Profile & Settings",
-        "Update your email address, change your password, and view your submitted reviews and incident reports."
+        "Update your email address, change your password, and view your submitted reviews and incident reports.",
+        show_currency=False
     )
 
     if not is_logged_in():
