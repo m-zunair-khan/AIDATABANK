@@ -37,7 +37,7 @@ class Settings:
     DB_SSL_CA: str = _get_setting("DB_SSL_CA", "")
     
     # SQLite fallback file path if cloud MySQL is unreachable
-    SQLITE_PATH: Path = BASE_DIR / "data" / "ai_registry.db"
+    SQLITE_PATH: Path = BASE_DIR / "db" / "ai_registry.db"
     
     API_TITLE: str = "AI Model Registry API"
     API_VERSION: str = "1.0.0"

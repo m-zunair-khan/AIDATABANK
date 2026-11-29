@@ -46,7 +46,7 @@ DSA Integrations:
 from fastapi import APIRouter, Query, Header, HTTPException
 from typing import Optional, Dict, Any
 from db import call_procedure, execute_query
-from services.dsa_manager import dsa_manager
+from backend.services.dsa_manager import dsa_manager
 
 router = APIRouter(prefix="/api/search", tags=["Search & Filters"])
 

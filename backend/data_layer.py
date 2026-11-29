@@ -21,8 +21,9 @@ import requests
 import numpy as np
 import pandas as pd
 import streamlit as st
-from services import BackendService, dsa_manager
-from ui.styles import CURRENCIES, format_country, format_context
+from backend.services import BackendService, dsa_manager
+from backend.currencies import CURRENCIES
+from frontend.styles import format_country, format_context
 
 
 # -----------------------------------------------------------------------------

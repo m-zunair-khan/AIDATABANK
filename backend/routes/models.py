@@ -13,7 +13,7 @@ DSA Integrations:
 from fastapi import APIRouter, HTTPException, Query, Header
 from typing import Optional, Dict, Any, List
 from db import execute_query
-from services.dsa_manager import dsa_manager
+from backend.services.dsa_manager import dsa_manager
 
 router = APIRouter(prefix="/api/models", tags=["Models"])
 

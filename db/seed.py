@@ -18,13 +18,16 @@ Works seamlessly with both MySQL and local SQLite fallback!
 import json
 import random
 import os
+import sys
 import sqlite3
 from pathlib import Path
 from datetime import date, datetime, timedelta
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from db import execute_query, execute_many, is_mysql, get_db_mode
 from config import settings
 
-DATA_DIR = Path(__file__).resolve().parent / "data"
+DATA_DIR = settings.BASE_DIR / "db"
 CATALOG_JSON = DATA_DIR / "model_catalog.json"
 
 

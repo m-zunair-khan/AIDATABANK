@@ -9,7 +9,7 @@ Provides:
 """
 from fastapi import APIRouter
 from db import execute_query, get_db_mode
-from services.dsa_manager import dsa_manager
+from backend.services.dsa_manager import dsa_manager
 
 router = APIRouter(prefix="/api/admin", tags=["Admin & Diagnostics"])
 

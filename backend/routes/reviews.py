@@ -8,7 +8,7 @@ DSA Integration:
 from fastapi import APIRouter, HTTPException, Query
 from typing import Dict, Any, Optional
 from db import execute_query
-from services.dsa_manager import dsa_manager
+from backend.services.dsa_manager import dsa_manager
 
 router = APIRouter(prefix="/api/reviews", tags=["Reviews & Error Reports"])
 

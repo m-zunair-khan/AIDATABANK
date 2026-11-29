@@ -34,7 +34,7 @@ if "%opt%"=="1" (
 ) else if "%opt%"=="4" (
     echo.
     echo [*] Seeding Database...
-    .\venv\Scripts\python.exe seed_database.py
+    .\venv\Scripts\python.exe db\seed.py
 ) else (
     echo Invalid choice. Starting Web Frontend...
     .\venv\Scripts\python.exe -m streamlit run app.py

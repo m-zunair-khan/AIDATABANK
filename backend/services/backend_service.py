@@ -6,7 +6,7 @@ and analytics so that frontend presentation code remains 100% decoupled from bac
 """
 from typing import Dict, List, Any, Optional, Tuple
 import db
-from services.dsa_manager import dsa_manager
+from backend.services.dsa_manager import dsa_manager
 
 
 class BackendService:
