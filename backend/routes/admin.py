@@ -21,7 +21,7 @@ def database_statistics():
         "providers", "model_families", "model_versions", "pricing_history",
         "capabilities", "model_capabilities", "benchmarks", "benchmark_scores",
         "use_cases", "model_use_cases", "tags", "model_tags",
-        "user_reviews", "error_reports", "comparison_logs", "search_logs", "api_endpoints"
+        "user_reviews", "error_reports", "comparison_logs", "search_logs", "api_endpoints", "users"
     ]
     counts = {}
     for table in tables:

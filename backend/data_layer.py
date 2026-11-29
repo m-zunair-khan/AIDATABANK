@@ -47,13 +47,35 @@ def fetch_live_rates() -> Dict[str, float]:
     return {}
 
 
+def get_available_currencies() -> List[str]:
+    """Return primary curated currencies plus all additional live ISO codes from open.er-api.com."""
+    keys = list(CURRENCIES.keys())
+    known_codes = {v["code"] for v in CURRENCIES.values()}
+    live_rates = fetch_live_rates()
+    extra = sorted(
+        f"{code} ({code})"
+        for code in live_rates.keys()
+        if code not in known_codes and isinstance(live_rates.get(code), (int, float)) and live_rates[code] > 0
+    )
+    return keys + extra
+
+
 def get_currency_info(currency: str = "USD ($)") -> Dict[str, Any]:
     """Returns currency metadata (symbol, live or fallback exchange rate, ISO code, display name)."""
-    base = dict(CURRENCIES.get(currency, CURRENCIES["USD ($)"]))
     live_rates = fetch_live_rates()
+    if currency in CURRENCIES:
+        base = dict(CURRENCIES[currency])
+    else:
+        code = currency.split()[0].strip().upper() if currency else "USD"
+        base = {"symbol": f"{code} ", "rate": 1.0, "code": code, "name": code}
+
     code = base.get("code", "USD")
+    is_live = False
     if code in live_rates and isinstance(live_rates[code], (int, float)) and live_rates[code] > 0:
         base["rate"] = float(live_rates[code])
+        is_live = True
+    base["is_live"] = is_live
+    base["live_count"] = len(live_rates)
     return base
 
 
@@ -926,6 +948,7 @@ def get_model_benchmark_ranks(version_id: int) -> List[Dict[str, Any]]:
             rank_str = f"#{rank_num} of {total_eval}"
 
         disp_score = f"{sc:.1f} Elo" if "Elo" in b_name else f"{sc:.1f}%"
+        src_str = str(b.get("source") or "")
         results.append({
             "suite_id": b_id,
             "suite_name": b_name,
@@ -936,7 +959,9 @@ def get_model_benchmark_ranks(version_id: int) -> List[Dict[str, Any]]:
             "pct_score": pct,
             "rank": rank_num,
             "total": total_eval,
-            "rank_str": rank_str
+            "rank_str": rank_str,
+            "source": src_str,
+            "is_official": "Official" in src_str,
         })
     return results
 

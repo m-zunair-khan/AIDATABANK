@@ -200,7 +200,8 @@ class BackendService:
     def get_model_benchmarks(version_id: int) -> List[Dict[str, Any]]:
         """Fetches evaluated benchmark scores for a model."""
         return db.execute_query("""
-            SELECT b.name AS benchmark_name, b.category, bs.score, b.max_score,
+            SELECT b.benchmark_id, b.name AS benchmark_name, b.category, bs.score, b.max_score,
+                   bs.source, bs.evaluated_date,
                    ROUND((bs.score / NULLIF(b.max_score, 0)) * 100, 2) AS pct_score
             FROM benchmark_scores bs
             JOIN benchmarks b ON bs.benchmark_id = b.benchmark_id

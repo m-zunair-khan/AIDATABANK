@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import db
 from config import settings
+from backend.services.dsa_manager import dsa_manager
 
 
 _DEFAULT_ADMIN_USER = os.getenv("ADMIN_USERNAME", "admin")
@@ -219,6 +220,7 @@ def set_review_approval(review_id: int, approved: bool) -> None:
             (review_id,),
             fetch_all=False,
         )
+    dsa_manager.cache_clear()
 
 
 def get_all_incidents_admin() -> List[Dict[str, Any]]:
@@ -258,6 +260,7 @@ def update_incident_status_admin(report_id: int, new_status: str) -> None:
                 (new_status, report_id),
                 fetch_all=False,
             )
+    dsa_manager.cache_clear()
 
 
 def get_all_users_admin() -> List[Dict[str, Any]]:
@@ -266,3 +269,116 @@ def get_all_users_admin() -> List[Dict[str, Any]]:
     return db.execute_query(
         "SELECT user_id, username, email, role, created_at FROM users ORDER BY user_id ASC"
     )
+
+
+def get_families_admin() -> List[Dict[str, Any]]:
+    """Return all model families with provider names for admin model creation."""
+    return db.execute_query(
+        """
+        SELECT mf.family_id, mf.name AS family_name, p.name AS provider_name
+        FROM model_families mf
+        JOIN providers p ON mf.provider_id = p.provider_id
+        ORDER BY p.name, mf.name
+        """
+    )
+
+
+def rebuild_dsa_indexes_admin() -> Dict[str, int]:
+    """Flush cache and rebuild Trie + Sorted Index from the live database."""
+    models = db.execute_query(
+        """
+        SELECT mv.version_id, mv.version_name, mv.context_length, mv.is_free,
+               mf.name AS family_name, p.name AS provider_name,
+               ph.input_price_per_1m_tokens
+        FROM model_versions mv
+        JOIN model_families mf ON mv.family_id = mf.family_id
+        JOIN providers p ON mf.provider_id = p.provider_id
+        LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+        """
+    )
+    dsa_manager.cache_clear()
+    dsa_manager.build_autocomplete(models)
+    dsa_manager.build_sorted_index(models)
+    return {
+        "trie_entries": len(dsa_manager.autocomplete_trie),
+        "sorted_models": len(dsa_manager._sorted_models),
+    }
+
+
+def add_model_admin(
+    family_id: int,
+    version_name: str,
+    external_id: str,
+    context_length: int,
+    max_output_tokens: int,
+    input_price: float,
+    output_price: float,
+    supports_tool_use: bool = True,
+    supports_reasoning: bool = False,
+    description: str = "",
+) -> Tuple[bool, str]:
+    """Register a new model version + initial pricing_history row."""
+    vname = (version_name or "").strip()
+    ext = (external_id or "").strip()
+    if not vname or not ext:
+        return False, "Version name and External ID are required."
+    if db.execute_query("SELECT version_id FROM model_versions WHERE external_id = %s", (ext,), fetch_one=True):
+        return False, f"External ID '{ext}' already exists."
+
+    is_free = 1 if (input_price == 0 and output_price == 0) else 0
+    res = db.execute_query(
+        """
+        INSERT INTO model_versions (
+            family_id, version_name, external_id, release_date, status,
+            context_length, max_output_tokens, input_modalities, output_modalities,
+            is_free, has_free_tier, supports_tool_use, supports_reasoning,
+            supports_structured_output, description
+        ) VALUES (%s, %s, %s, CURRENT_DATE, 'active', %s, %s, 'text', 'text', %s, %s, %s, %s, 1, %s)
+        """,
+        (
+            family_id, vname, ext, int(context_length), int(max_output_tokens),
+            is_free, is_free, int(supports_tool_use), int(supports_reasoning), description.strip(),
+        ),
+        fetch_all=False,
+    )
+    vid = res.get("last_id") if isinstance(res, dict) else None
+    if not vid:
+        row = db.execute_query("SELECT version_id FROM model_versions WHERE external_id = %s", (ext,), fetch_one=True)
+        vid = row["version_id"] if row else None
+
+    if vid:
+        db.execute_query(
+            """
+            INSERT INTO pricing_history (version_id, input_price_per_1m_tokens, output_price_per_1m_tokens, effective_date)
+            VALUES (%s, %s, %s, CURRENT_DATE)
+            """,
+            (vid, float(input_price), float(output_price)),
+            fetch_all=False,
+        )
+    rebuild_dsa_indexes_admin()
+    return True, f"Model '{vname}' added (version_id={vid})."
+
+
+def delete_model_admin(version_id: int) -> None:
+    """Delete a model version (CASCADE removes pricing, benchmarks, reviews, etc.)."""
+    db.execute_query("DELETE FROM model_versions WHERE version_id = %s", (version_id,), fetch_all=False)
+    rebuild_dsa_indexes_admin()
+
+
+def get_table_counts_admin() -> Dict[str, int]:
+    """Return live row counts across all 18 database tables."""
+    tables = [
+        "providers", "model_families", "model_versions", "pricing_history",
+        "api_endpoints", "capabilities", "model_capabilities", "benchmarks",
+        "benchmark_scores", "use_cases", "model_use_cases", "tags",
+        "model_tags", "user_reviews", "error_reports", "comparison_logs",
+        "search_logs", "users",
+    ]
+    counts: Dict[str, int] = {}
+    for t in tables:
+        try:
+            row = db.execute_query(f"SELECT COUNT(*) AS c FROM {t}", fetch_one=True)
+            counts[t] = int(row["c"]) if row else 0
+        except Exception:
+            counts[t] = 0
+    return counts

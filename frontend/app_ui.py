@@ -151,18 +151,24 @@ def render_header(page_key: str, page_title: str, page_desc: str, help_title: st
         st.markdown(f'<div class="nexus-page-title">{page_title}</div><div class="nexus-page-desc">{page_desc}</div>', unsafe_allow_html=True)
     with col_curr:
         st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
-        curr_keys = list(CURRENCIES.keys())
+        curr_keys = data.get_available_currencies()
         curr_idx = curr_keys.index(st.session_state.currency) if st.session_state.currency in curr_keys else 0
         selected_curr = st.selectbox(
             "Billing Currency",
             curr_keys,
             index=curr_idx,
-            help="Select your operational billing currency. Converted across all tables and cost simulations.",
+            help="Select from 166 live currencies (open.er-api.com). Converted across all tables and cost simulations.",
             key=f"curr_sel_{page_key}"
         )
         if selected_curr != st.session_state.currency:
             st.session_state.currency = selected_curr
             st.rerun()
+        c_meta = data.get_currency_info(st.session_state.currency)
+        if c_meta["code"] != "USD":
+            rate_tag = "Live" if c_meta.get("is_live") else "Fallback"
+            st.caption(f"{rate_tag}: 1 USD = {c_meta['rate']:.2f} {c_meta['code']}")
+        elif c_meta.get("is_live"):
+            st.caption(f"Live FX: {c_meta.get('live_count', 166)} currencies")
 
     # Dismissible "How to use" guidance card on first visit
     if help_title and not st.session_state.dismissed_help.get(page_key, False):
@@ -1474,11 +1480,14 @@ print(response.json())"""
             ).properties(height=260)
             st.altair_chart(apply_altair_dark_theme(b_chart), use_container_width=True)
 
-            # Compact list/grid: suite name, score, rank among all models
+            # Compact list/grid: suite name, score, rank among all models + Official API badge
             st.markdown("##### Performance by Suite & Relative Rank")
             rank_cards = "".join([
-                f"""<div class="nexus-spec-card">
-                    <div class="nexus-spec-card-label" title="{b.get('category', 'Benchmark')}">{b['suite_name']}</div>
+                f"""<div class="nexus-spec-card" title="{b.get('source', '')}">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                        <span class="nexus-spec-card-label" title="{b.get('category', 'Benchmark')}">{b['suite_name']}</span>
+                        {'<span class="nexus-badge badge-lime" style="font-size: 0.65rem; padding: 1px 6px;">Official API</span>' if b.get('is_official') else ''}
+                    </div>
                     <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px;">
                         <span class="nexus-spec-card-val" style="color: #C8F169;">{b['display_score']}</span>
                         <span class="nexus-badge badge-neutral" style="font-family: var(--font-mono); font-size: 0.76rem;">{b['rank_str']}</span>
@@ -2306,10 +2315,11 @@ def page_admin():
         st.error("Access Denied: This window is restricted to administrators only.")
         return
 
-    tab_mod, tab_inc, tab_users = st.tabs([
-        "Pending Reviews Moderation",
-        "Incident / Error Triage",
-        "Registered Users & Benchmark Sync"
+    tab_mod, tab_inc, tab_catalog, tab_users = st.tabs([
+        "Pending Reviews",
+        "Incident Triage",
+        "Catalog & Benchmark Sync",
+        "Users & Diagnostics"
     ])
 
     with tab_mod:
@@ -2354,18 +2364,81 @@ def page_admin():
                         st.success("Updated!")
                         st.rerun()
 
-    with tab_users:
-        st.markdown("#### Live Benchmark Sync (SWE-bench & LMArena)")
-        if st.button("Run Live Benchmark Sync Now", type="primary"):
+    with tab_catalog:
+        st.markdown("#### Live Benchmark Sync (SWE-bench Verified & LMArena Elo)")
+        if st.button("Run Live Benchmark Sync Now", type="primary", key="adm_sync_bench_btn"):
             from db.sync_benchmarks import sync_live_benchmarks
             with st.spinner("Fetching official SWE-bench & LMArena leaderboards..."):
                 res = sync_live_benchmarks()
             st.success(f"Synced {res['swe_bench_updated']} SWE-bench + {res['lmarena_updated']} LMArena scores ({res['db_mode']}).")
 
+        st.divider()
+        c_add, c_del = st.columns(2)
+        with c_add:
+            st.markdown("#### Register New Model Version")
+            fams = auth.get_families_admin()
+            fam_map = {f"{f['provider_name']} — {f['family_name']}": f["family_id"] for f in fams}
+            with st.form("adm_add_model_form"):
+                sel_fam = st.selectbox("Provider / Family:", list(fam_map.keys()))
+                m_name = st.text_input("Version Name:", placeholder="e.g. Claude Sonnet 4.6")
+                m_ext = st.text_input("External ID:", placeholder="e.g. anthropic/claude-sonnet-4.6-custom")
+                m_ctx = st.number_input("Context Length (tokens):", min_value=1024, value=128000, step=8192)
+                m_out = st.number_input("Max Output Tokens:", min_value=256, value=8192, step=1024)
+                p1, p2 = st.columns(2)
+                with p1:
+                    m_in_p = st.number_input("Input $/1M:", min_value=0.0, value=1.0, step=0.1)
+                with p2:
+                    m_out_p = st.number_input("Output $/1M:", min_value=0.0, value=3.0, step=0.1)
+                f1, f2 = st.columns(2)
+                with f1:
+                    m_tool = st.checkbox("Supports Tool Use", value=True)
+                with f2:
+                    m_reas = st.checkbox("Supports Reasoning", value=False)
+                m_desc = st.text_area("Description:", placeholder="Short model overview...")
+                if st.form_submit_button("Add Model to Registry", type="primary"):
+                    ok, msg = auth.add_model_admin(
+                        fam_map[sel_fam], m_name, m_ext, int(m_ctx), int(m_out),
+                        float(m_in_p), float(m_out_p), m_tool, m_reas, m_desc
+                    )
+                    if ok:
+                        st.success(msg)
+                        st.rerun()
+                    else:
+                        st.error(msg)
+
+        with c_del:
+            st.markdown("#### Remove Model Version")
+            all_m = data.get_model_selection_list()
+            del_map = {f"[{m['version_id']}] {m['version_name']}": m["version_id"] for m in all_m}
+            sel_del = st.selectbox("Select Model to Delete:", list(del_map.keys()), key="adm_del_model_sel")
+            st.caption("Uses `ON DELETE CASCADE` to clean up pricing, benchmarks, reviews, and capabilities.")
+            if st.button("Delete Selected Model", key="adm_del_model_btn"):
+                auth.delete_model_admin(del_map[sel_del])
+                st.success(f"Deleted {sel_del}.")
+                st.rerun()
+
+    with tab_users:
+        st.markdown("#### DSA & Cache Controls")
+        d1, d2 = st.columns(2)
+        with d1:
+            if st.button("Flush In-Memory HashTable Cache", use_container_width=True, key="adm_flush_cache_btn"):
+                from backend.services.dsa_manager import dsa_manager
+                dsa_manager.cache_clear()
+                st.success("HashTable query cache cleared!")
+        with d2:
+            if st.button("Rebuild Trie & Sorted Index", use_container_width=True, key="adm_rebuild_dsa_btn"):
+                stats = auth.rebuild_dsa_indexes_admin()
+                st.success(f"Rebuilt Trie ({stats['trie_entries']} entries) & Sorted Index ({stats['sorted_models']} models).")
+
         st.markdown("#### Registered Users")
         users_rows = auth.get_all_users_admin()
         if users_rows:
             st.dataframe(pd.DataFrame(users_rows), use_container_width=True, hide_index=True)
+
+        st.markdown("#### Database Table Row Counts (18 Tables)")
+        t_counts = auth.get_table_counts_admin()
+        df_tc = pd.DataFrame([{"Table": k, "Rows": v} for k, v in t_counts.items()])
+        st.dataframe(df_tc, use_container_width=True, hide_index=True)
 
 
 # ==============================================================================
