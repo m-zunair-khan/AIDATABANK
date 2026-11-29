@@ -2613,7 +2613,7 @@ def page_admin():
 # ==============================================================================
 def page_profile_settings():
     render_header(
-        "account",
+        "settings",
         "My Profile & Settings",
         "Update your email address, change your password, and view your submitted reviews and incident reports.",
         show_currency=False
@@ -2638,7 +2638,8 @@ def page_profile_settings():
         with st.form("profile_email_form"):
             st.text_input("Username (cannot be changed):", value=uname, disabled=True)
             st.text_input("Role:", value=role.upper(), disabled=True)
-            new_email = st.text_input("Email Address:", placeholder="you@example.com", key="profile_email_input")
+            cur_email = auth.get_user_email(uid)
+            new_email = st.text_input("Email Address:", value=cur_email, placeholder="you@example.com", key="profile_email_input")
             if st.form_submit_button("Update Email", type="primary"):
                 ok, msg = auth.update_user_email(uid, new_email)
                 if ok:

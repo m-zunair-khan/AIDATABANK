@@ -241,7 +241,7 @@ def authenticate_user(username: str, password: str) -> Tuple[bool, str, Optional
     }
 
 
-def create_session_token(user_id: int, ttl_days: int = 7) -> str:
+def create_session_token(user_id: int, ttl_days: int = 30) -> str:
     """Create a persistent DB-backed session token so logins survive browser refreshes."""
     ensure_users_table()
     token = secrets.token_urlsafe(32)
@@ -630,6 +630,16 @@ def get_comparison_analytics_admin() -> List[Dict[str, Any]]:
         return []
 
 
+def get_user_email(user_id: int) -> str:
+    """Return the user's current email address or empty string."""
+    ensure_users_table()
+    try:
+        row = db.execute_query("SELECT email FROM users WHERE user_id = %s", (user_id,), fetch_one=True)
+        return (row.get("email") or "") if row else ""
+    except Exception:
+        return ""
+
+
 def update_user_email(user_id: int, new_email: str) -> Tuple[bool, str]:
     """Update a user's email address. Returns (success, message)."""
     ensure_users_table()
@@ -645,6 +655,16 @@ def update_user_email(user_id: int, new_email: str) -> Tuple[bool, str]:
     db.execute_query(
         "UPDATE users SET email = %s WHERE user_id = %s", (mail, user_id), fetch_all=False
     )
+    if db.is_mysql() and settings.SQLITE_PATH.exists():
+        try:
+            row = db.execute_query("SELECT username FROM users WHERE user_id = %s", (user_id,), fetch_one=True)
+            if row:
+                conn = sqlite3.connect(str(settings.SQLITE_PATH), timeout=15)
+                conn.execute("UPDATE users SET email = ? WHERE username = ?", (mail, row["username"]))
+                conn.commit()
+                conn.close()
+        except Exception:
+            pass
     return True, "Email updated successfully."
 
 
@@ -654,7 +674,7 @@ def change_user_password(user_id: int, current_password: str, new_password: str)
     if len(new_password or "") < 6:
         return False, "New password must be at least 6 characters."
     row = db.execute_query(
-        "SELECT password_hash FROM users WHERE user_id = %s", (user_id,), fetch_one=True
+        "SELECT username, password_hash FROM users WHERE user_id = %s", (user_id,), fetch_one=True
     )
     if not row or not verify_password(current_password, row.get("password_hash", "")):
         return False, "Current password is incorrect."
@@ -662,6 +682,14 @@ def change_user_password(user_id: int, current_password: str, new_password: str)
     db.execute_query(
         "UPDATE users SET password_hash = %s WHERE user_id = %s", (new_hash, user_id), fetch_all=False
     )
+    if db.is_mysql() and settings.SQLITE_PATH.exists():
+        try:
+            conn = sqlite3.connect(str(settings.SQLITE_PATH), timeout=15)
+            conn.execute("UPDATE users SET password_hash = ? WHERE username = ?", (new_hash, row["username"]))
+            conn.commit()
+            conn.close()
+        except Exception:
+            pass
     return True, "Password changed successfully."
 
 
