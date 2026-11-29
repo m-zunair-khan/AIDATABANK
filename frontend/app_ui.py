@@ -2397,9 +2397,10 @@ def page_admin():
         with sync_c1:
             if st.button("Run Live Benchmark Sync Now", type="primary", key="adm_sync_bench_btn", use_container_width=True):
                 from db.sync_benchmarks import sync_live_benchmarks
-                with st.spinner("Fetching official SWE-bench & LMArena leaderboards..."):
+                with st.spinner("Fetching official SWE-bench, LMArena, EvalPlus & Epoch AI leaderboards..."):
                     res = sync_live_benchmarks()
-                st.success(f"Synced {res['swe_bench_updated']} SWE-bench + {res['lmarena_updated']} LMArena scores ({res['db_mode']}).")
+                st.success(f"Synced {res.get('total_updated', 0)} official benchmark scores across all feeds ({res['db_mode']}).")
+                st.rerun()
         with sync_c2:
             if st.button("Sync New Models (OpenRouter API)", key="adm_sync_models_btn", use_container_width=True):
                 from db.sync_models import sync_openrouter_models
