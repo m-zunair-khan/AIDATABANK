@@ -10,6 +10,7 @@
 -- ────────────────────────────────────────────────────────────
 --  Drop tables in reverse-dependency order
 -- ────────────────────────────────────────────────────────────
+DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS search_logs;
 DROP TABLE IF EXISTS comparison_logs;
 DROP TABLE IF EXISTS error_reports;
@@ -346,6 +347,20 @@ CREATE TABLE search_logs (
     CONSTRAINT chk_sl_results CHECK (results_count IS NULL OR results_count >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ────────────────────────────────────────────────────────────
+--  18. users — Registered users and administrators
+-- ────────────────────────────────────────────────────────────
+CREATE TABLE users (
+    user_id       INT            AUTO_INCREMENT PRIMARY KEY,
+    username      VARCHAR(50)    NOT NULL UNIQUE,
+    email         VARCHAR(120)   UNIQUE,
+    password_hash VARCHAR(255)   NOT NULL,
+    role          ENUM('user','admin') NOT NULL DEFAULT 'user',
+    created_at    TIMESTAMP      DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT chk_users_username_len CHECK (CHAR_LENGTH(username) >= 3)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- ============================================================
---  End of Schema — 17 tables created
+--  End of Schema — 18 tables created
 -- ============================================================

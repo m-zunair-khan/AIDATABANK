@@ -15,6 +15,7 @@ import time
 
 # Centralized Data Layer & Styling
 import backend.data_layer as data
+import backend.auth as auth
 from backend.currencies import CURRENCIES
 from frontend.styles import (
     apply_theme, apply_altair_dark_theme,
@@ -84,6 +85,30 @@ if "dsa_sort_algorithm" not in st.session_state:
 if "saved_analytics_presets" not in st.session_state:
     st.session_state.saved_analytics_presets = {}
 
+if "auth_user_id" not in st.session_state:
+    st.session_state.auth_user_id = None
+
+if "auth_user" not in st.session_state:
+    st.session_state.auth_user = None
+
+if "auth_role" not in st.session_state:
+    st.session_state.auth_role = "guest"
+
+
+def is_logged_in() -> bool:
+    return bool(st.session_state.get("auth_user"))
+
+
+def is_admin() -> bool:
+    return st.session_state.get("auth_role") == "admin"
+
+
+def render_guest_gate(action_label: str, key_prefix: str):
+    """Show a clean sign-in prompt for guests on gated actions (reviews, incidents, downloads)."""
+    st.info(f"You are browsing as a **Guest**. Please sign in or create a free account to {action_label}.")
+    if st.button(f"Sign In / Sign Up to {action_label}", key=f"{key_prefix}_gate_btn", type="primary"):
+        st.switch_page(nav_pages["account"])
+
 DEFAULT_FILTERS = {
     "q": "",
     "providers": [],
@@ -105,14 +130,22 @@ curr_info = data.get_currency_info(st.session_state.currency)
 # ==============================================================================
 
 def render_header(page_key: str, page_title: str, page_desc: str, help_title: str = "", help_desc: str = ""):
-    """Renders page header, currency selector, and dismissible contextual help."""
-    col_left, col_curr = st.columns([5, 1.4])
+    """Renders page header, user auth badge, currency selector, and dismissible contextual help."""
+    col_left, col_curr = st.columns([5, 1.6])
     with col_left:
-        render_html("""
+        if is_admin():
+            auth_badge = f'<span class="nexus-badge badge-lime" style="font-size: 0.68rem; padding: 2px 7px; border-radius: 4px;">ADMIN: @{st.session_state.auth_user}</span>'
+        elif is_logged_in():
+            auth_badge = f'<span class="nexus-badge badge-lime" style="font-size: 0.68rem; padding: 2px 7px; border-radius: 4px;">@{st.session_state.auth_user}</span>'
+        else:
+            auth_badge = '<span class="nexus-badge badge-neutral" style="font-size: 0.68rem; padding: 2px 7px; border-radius: 4px;">Guest Mode</span>'
+
+        render_html(f"""
         <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
             <span style="color: #C8F169; font-size: 1.25rem; font-weight: 800;">◆</span>
             <span style="color: #EDEFE9; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em;">NEXUS AI</span>
             <span class="nexus-badge badge-neutral" style="font-size: 0.68rem; padding: 2px 7px; border-radius: 4px;">Enterprise</span>
+            {auth_badge}
         </div>
         """)
         st.markdown(f'<div class="nexus-page-title">{page_title}</div><div class="nexus-page-desc">{page_desc}</div>', unsafe_allow_html=True)
@@ -1522,22 +1555,25 @@ print(response.json())"""
             st.info("No developer reviews submitted for this model yet.")
 
         with st.expander("Submit a Production Review"):
-            with st.form(f"review_form_{target_vid}"):
-                rf1, rf2 = st.columns(2)
-                with rf1:
-                    r_name = st.text_input("Reviewer Name / Organization:", value="AI Systems Engineer")
-                    r_stars = st.slider("Rating Score (1-5):", 1, 5, 5)
-                with rf2:
-                    r_title = st.text_input("Review Title:", placeholder="e.g. Robust throughput and low latency")
-                    r_body = st.text_area("Review Observations:")
-                sub_btn = st.form_submit_button("Publish Developer Review", type="primary")
-                if sub_btn:
-                    if r_title and r_body:
-                        data.submit_review(target_vid, r_name, r_stars, r_title, r_body)
-                        st.success("Review published.")
-                        st.rerun()
-                    else:
-                        st.warning("Please provide both a title and review observations.")
+            if not is_logged_in():
+                render_guest_gate("submit a developer review", f"prof_rev_{target_vid}")
+            else:
+                with st.form(f"review_form_{target_vid}"):
+                    rf1, rf2 = st.columns(2)
+                    with rf1:
+                        r_name = st.text_input("Reviewer Name / Organization:", value=st.session_state.auth_user)
+                        r_stars = st.slider("Rating Score (1-5):", 1, 5, 5)
+                    with rf2:
+                        r_title = st.text_input("Review Title:", placeholder="e.g. Robust throughput and low latency")
+                        r_body = st.text_area("Review Observations:")
+                    sub_btn = st.form_submit_button("Publish Developer Review", type="primary")
+                    if sub_btn:
+                        if r_title and r_body:
+                            data.submit_review(target_vid, r_name, r_stars, r_title, r_body)
+                            st.success("Review submitted for moderation.")
+                            st.rerun()
+                        else:
+                            st.warning("Please provide both a title and review observations.")
 
     with tab_incidents:
         st.markdown("#### Production Incidents Ledger")
@@ -1589,21 +1625,24 @@ print(response.json())"""
             st.success("Zero active incidents recorded for this model.")
 
         with st.expander("Report Incident or Hallucination"):
-            with st.form(f"incident_form_{target_vid}"):
-                bf1, bf2 = st.columns(2)
-                with bf1:
-                    err_t = st.selectbox("Failure Mode:", ["hallucination", "refusal", "timeout", "formatting", "incorrect"])
-                    err_s = st.selectbox("Severity Level:", ["low", "medium", "high", "critical"])
-                with bf2:
-                    err_d = st.text_area("Incident Description:", placeholder="Detail unexpected refusal or incorrect output...")
-                inc_btn = st.form_submit_button("Log Incident Report", type="primary")
-                if inc_btn:
-                    if err_d:
-                        data.log_incident(target_vid, "Auditor", err_t, err_s, err_d)
-                        st.success("Incident registered.")
-                        st.rerun()
-                    else:
-                        st.warning("Please provide incident details.")
+            if not is_logged_in():
+                render_guest_gate("log an incident report", f"prof_inc_{target_vid}")
+            else:
+                with st.form(f"incident_form_{target_vid}"):
+                    bf1, bf2 = st.columns(2)
+                    with bf1:
+                        err_t = st.selectbox("Failure Mode:", ["hallucination", "refusal", "timeout", "formatting", "incorrect"])
+                        err_s = st.selectbox("Severity Level:", ["low", "medium", "high", "critical"])
+                    with bf2:
+                        err_d = st.text_area("Incident Description:", placeholder="Detail unexpected refusal or incorrect output...")
+                    inc_btn = st.form_submit_button("Log Incident Report", type="primary")
+                    if inc_btn:
+                        if err_d:
+                            data.log_incident(target_vid, st.session_state.auth_user, err_t, err_s, err_d)
+                            st.success("Incident registered.")
+                            st.rerun()
+                        else:
+                            st.warning("Please provide incident details.")
 
 
 # ==============================================================================
@@ -1845,40 +1884,43 @@ def page_reviews():
             st.info("No reviews logged yet.")
 
     with tab_submit:
-        models_list = data.get_model_selection_list()
-        m_dict = {m["version_name"]: m["version_id"] for m in models_list}
-        s1, s2 = st.columns(2)
-        with s1:
-            st.markdown("#### Submit Developer Review")
-            with st.form("global_review_form"):
-                target_m = st.selectbox("Target Model:", list(m_dict.keys()), key="global_sub_rev_m")
-                rev_user = st.text_input("Reviewer Name:", value="AI Systems Engineer")
-                rev_score = st.slider("Rating (1-5):", 1, 5, 5)
-                rev_head = st.text_input("Title:", placeholder="e.g. Robust throughput and low latency")
-                rev_det = st.text_area("Details:")
-                pub_btn = st.form_submit_button("Publish Review", type="primary")
-                if pub_btn:
-                    if rev_head and rev_det:
-                        data.submit_review(m_dict[target_m], rev_user, rev_score, rev_head, rev_det)
-                        st.success("Review published.")
-                        st.rerun()
-                    else:
-                        st.warning("Please provide title and details.")
-        with s2:
-            st.markdown("#### Report Production Incident")
-            with st.form("global_incident_form"):
-                err_m = st.selectbox("Affected Model:", list(m_dict.keys()), key="global_bug_m")
-                err_tp = st.selectbox("Failure Mode:", ["hallucination", "refusal", "timeout", "formatting", "incorrect"])
-                err_sv = st.selectbox("Severity Level:", ["low", "medium", "high", "critical"])
-                err_dsc = st.text_area("Incident Summary:", placeholder="Describe the failure...")
-                log_btn = st.form_submit_button("Log Incident", type="primary")
-                if log_btn:
-                    if err_dsc:
-                        data.log_incident(m_dict[err_m], "Auditor", err_tp, err_sv, err_dsc)
-                        st.success("Incident logged.")
-                        st.rerun()
-                    else:
-                        st.warning("Please provide description.")
+        if not is_logged_in():
+            render_guest_gate("submit a review or report an incident", "global_rev_inc")
+        else:
+            models_list = data.get_model_selection_list()
+            m_dict = {m["version_name"]: m["version_id"] for m in models_list}
+            s1, s2 = st.columns(2)
+            with s1:
+                st.markdown("#### Submit Developer Review")
+                with st.form("global_review_form"):
+                    target_m = st.selectbox("Target Model:", list(m_dict.keys()), key="global_sub_rev_m")
+                    rev_user = st.text_input("Reviewer Name:", value=st.session_state.auth_user)
+                    rev_score = st.slider("Rating (1-5):", 1, 5, 5)
+                    rev_head = st.text_input("Title:", placeholder="e.g. Robust throughput and low latency")
+                    rev_det = st.text_area("Details:")
+                    pub_btn = st.form_submit_button("Publish Review", type="primary")
+                    if pub_btn:
+                        if rev_head and rev_det:
+                            data.submit_review(m_dict[target_m], rev_user, rev_score, rev_head, rev_det)
+                            st.success("Review submitted for moderation.")
+                            st.rerun()
+                        else:
+                            st.warning("Please provide title and details.")
+            with s2:
+                st.markdown("#### Report Production Incident")
+                with st.form("global_incident_form"):
+                    err_m = st.selectbox("Affected Model:", list(m_dict.keys()), key="global_bug_m")
+                    err_tp = st.selectbox("Failure Mode:", ["hallucination", "refusal", "timeout", "formatting", "incorrect"])
+                    err_sv = st.selectbox("Severity Level:", ["low", "medium", "high", "critical"])
+                    err_dsc = st.text_area("Incident Summary:", placeholder="Describe the failure...")
+                    log_btn = st.form_submit_button("Log Incident", type="primary")
+                    if log_btn:
+                        if err_dsc:
+                            data.log_incident(m_dict[err_m], st.session_state.auth_user, err_tp, err_sv, err_dsc)
+                            st.success("Incident logged.")
+                            st.rerun()
+                        else:
+                            st.warning("Please provide description.")
 
 
 # ==============================================================================
@@ -2133,26 +2175,34 @@ def page_analytics():
         # --------------------------------------------------------------------------
         st.write("")
         ex1, ex2, ex3 = st.columns([2, 2, 3])
-        with ex1:
-            csv_data = df_chart.to_csv(index=False).encode('utf-8')
-            st.download_button(
-                label="Export CSV",
-                data=csv_data,
-                file_name=f"nexus_{sel_report.lower().replace(' ', '_')}.csv",
-                mime="text/csv",
-                key="analytics_csv_dl_btn",
-                use_container_width=True
-            )
-        with ex2:
-            json_str = df_chart.to_json(orient="records", indent=2)
-            st.download_button(
-                label="Export JSON",
-                data=json_str,
-                file_name=f"nexus_{sel_report.lower().replace(' ', '_')}.json",
-                mime="application/json",
-                key="analytics_json_dl_btn",
-                use_container_width=True
-            )
+        if is_logged_in():
+            with ex1:
+                csv_data = df_chart.to_csv(index=False).encode('utf-8')
+                st.download_button(
+                    label="Export CSV",
+                    data=csv_data,
+                    file_name=f"nexus_{sel_report.lower().replace(' ', '_')}.csv",
+                    mime="text/csv",
+                    key="analytics_csv_dl_btn",
+                    use_container_width=True
+                )
+            with ex2:
+                json_str = df_chart.to_json(orient="records", indent=2)
+                st.download_button(
+                    label="Export JSON",
+                    data=json_str,
+                    file_name=f"nexus_{sel_report.lower().replace(' ', '_')}.json",
+                    mime="application/json",
+                    key="analytics_json_dl_btn",
+                    use_container_width=True
+                )
+        else:
+            with ex1:
+                if st.button("Sign In to Export CSV", key="analytics_csv_gate_btn", use_container_width=True):
+                    st.switch_page(nav_pages["account"])
+            with ex2:
+                if st.button("Sign In to Export JSON", key="analytics_json_gate_btn", use_container_width=True):
+                    st.switch_page(nav_pages["account"])
         with ex3:
             show_summary = st.checkbox("Generate Executive Summary Text", key="analytics_show_summary_chk")
 
@@ -2170,6 +2220,155 @@ def page_analytics():
 
 
 # ==============================================================================
+# WORKSPACE 8: ACCOUNT (SIGN IN / SIGN UP / GUEST)
+# ==============================================================================
+def page_account():
+    render_header(
+        "account",
+        "Account & Access",
+        "Browse freely as a Guest, or sign in / create an account to publish reviews, report incidents, and export data."
+    )
+
+    if is_logged_in():
+        st.success(f"Signed in as **@{st.session_state.auth_user}** (`{st.session_state.auth_role.upper()}`)")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("User ID", st.session_state.auth_user_id or "—")
+        c2.metric("Username", st.session_state.auth_user)
+        c3.metric("Role", st.session_state.auth_role.upper())
+
+        st.write("")
+        b1, b2, _ = st.columns([1.5, 1.5, 4])
+        with b1:
+            if st.button("Sign Out (Switch to Guest)", type="primary", use_container_width=True):
+                st.session_state.auth_user_id = None
+                st.session_state.auth_user = None
+                st.session_state.auth_role = "guest"
+                st.rerun()
+        with b2:
+            if is_admin() and st.button("Open Admin Panel", use_container_width=True):
+                st.switch_page(nav_pages["admin"])
+        return
+
+    tab_login, tab_signup = st.tabs(["Sign In (User / Admin)", "Create Free Account (Sign Up)"])
+
+    with tab_login:
+        with st.form("login_form"):
+            l_user = st.text_input("Username:", placeholder="Enter your username (e.g. admin or your username)")
+            l_pass = st.text_input("Password:", type="password", placeholder="Enter your password")
+            l_btn = st.form_submit_button("Sign In", type="primary")
+            if l_btn:
+                ok, msg, user_info = auth.authenticate_user(l_user, l_pass)
+                if ok and user_info:
+                    st.session_state.auth_user_id = user_info["user_id"]
+                    st.session_state.auth_user = user_info["username"]
+                    st.session_state.auth_role = user_info["role"]
+                    st.success(msg)
+                    st.rerun()
+                else:
+                    st.error(msg)
+
+    with tab_signup:
+        with st.form("signup_form"):
+            s_user = st.text_input("Choose a Unique Username:", placeholder="3-50 chars (letters, numbers, _ or -)")
+            s_email = st.text_input("Email Address (Optional):", placeholder="you@example.com")
+            s_pass = st.text_input("Password (min 6 characters):", type="password")
+            s_pass2 = st.text_input("Confirm Password:", type="password")
+            s_btn = st.form_submit_button("Create Account", type="primary")
+            if s_btn:
+                if s_pass != s_pass2:
+                    st.error("Passwords do not match.")
+                else:
+                    ok, msg, user_info = auth.register_user(s_user, s_pass, s_email)
+                    if ok and user_info:
+                        st.session_state.auth_user_id = user_info["user_id"]
+                        st.session_state.auth_user = user_info["username"]
+                        st.session_state.auth_role = user_info["role"]
+                        st.success(msg)
+                        st.rerun()
+                    else:
+                        st.error(msg)
+
+    st.write("")
+    if st.button("Continue Browsing as Guest", use_container_width=False):
+        st.switch_page(nav_pages["directory"])
+
+
+# ==============================================================================
+# WORKSPACE 9: ADMIN PANEL (EXPLICIT ADMIN-ONLY WINDOW)
+# ==============================================================================
+def page_admin():
+    render_header(
+        "admin",
+        "Admin Control Center",
+        "Restricted administrative workspace for review moderation, incident resolution, user directory, and live benchmark sync."
+    )
+    if not is_admin():
+        st.error("Access Denied: This window is restricted to administrators only.")
+        return
+
+    tab_mod, tab_inc, tab_users = st.tabs([
+        "Pending Reviews Moderation",
+        "Incident / Error Triage",
+        "Registered Users & Benchmark Sync"
+    ])
+
+    with tab_mod:
+        pending = auth.get_pending_reviews_admin()
+        st.markdown(f"#### Pending Reviews ({len(pending)})")
+        if not pending:
+            st.success("All user reviews have been moderated!")
+        else:
+            for rev in pending:
+                with st.container(border=True):
+                    c1, c2, c3 = st.columns([5, 1, 1])
+                    with c1:
+                        st.markdown(f"**{rev['version_name']}** — {'★' * int(rev['rating'])} ({rev['rating']}/5) by `@{rev['reviewer_name']}`")
+                        st.markdown(f"*{rev.get('title', '')}*: {rev.get('review_text', '')}")
+                    with c2:
+                        if st.button("Approve", key=f"adm_app_{rev['review_id']}", type="primary", use_container_width=True):
+                            auth.set_review_approval(rev["review_id"], True)
+                            st.rerun()
+                    with c3:
+                        if st.button("Reject", key=f"adm_rej_{rev['review_id']}", use_container_width=True):
+                            auth.set_review_approval(rev["review_id"], False)
+                            st.rerun()
+
+    with tab_inc:
+        incidents = auth.get_all_incidents_admin()
+        st.markdown(f"#### All Reported Incidents ({len(incidents)})")
+        statuses = ["open", "investigating", "confirmed", "resolved", "wont_fix"]
+        for inc in incidents[:25]:
+            with st.container(border=True):
+                ic1, ic2, ic3 = st.columns([4.5, 1.8, 1])
+                with ic1:
+                    st.markdown(f"**#{inc['report_id']} — {inc['version_name']}** (`{inc['error_type']}` | `{inc['severity']}`)")
+                    st.caption(f"Reporter: {inc.get('reporter_name', 'Auditor')} | Resolved: {inc.get('resolved_at') or 'Pending'}")
+                    st.write(inc.get("description", ""))
+                with ic2:
+                    cur_s = inc.get("status", "open")
+                    idx_s = statuses.index(cur_s) if cur_s in statuses else 0
+                    new_s = st.selectbox("Status", statuses, index=idx_s, key=f"adm_inc_sel_{inc['report_id']}", label_visibility="collapsed")
+                with ic3:
+                    if st.button("Save", key=f"adm_inc_btn_{inc['report_id']}", use_container_width=True):
+                        auth.update_incident_status_admin(inc["report_id"], new_s)
+                        st.success("Updated!")
+                        st.rerun()
+
+    with tab_users:
+        st.markdown("#### Live Benchmark Sync (SWE-bench & LMArena)")
+        if st.button("Run Live Benchmark Sync Now", type="primary"):
+            from db.sync_benchmarks import sync_live_benchmarks
+            with st.spinner("Fetching official SWE-bench & LMArena leaderboards..."):
+                res = sync_live_benchmarks()
+            st.success(f"Synced {res['swe_bench_updated']} SWE-bench + {res['lmarena_updated']} LMArena scores ({res['db_mode']}).")
+
+        st.markdown("#### Registered Users")
+        users_rows = auth.get_all_users_admin()
+        if users_rows:
+            st.dataframe(pd.DataFrame(users_rows), use_container_width=True, hide_index=True)
+
+
+# ==============================================================================
 # TOP NAVIGATION SETUP & ENTRYPOINT
 # ==============================================================================
 nav_pages = {
@@ -2180,7 +2379,11 @@ nav_pages = {
     "matcher": st.Page(page_matcher, title="Cost Matcher", icon=":material/calculate:"),
     "reviews": st.Page(page_reviews, title="Audit & Incidents", icon=":material/rate_review:"),
     "analytics": st.Page(page_analytics, title="Analytics", icon=":material/analytics:"),
+    "account": st.Page(page_account, title=f"@{st.session_state.auth_user}" if is_logged_in() else "Sign In", icon=":material/person:" if is_logged_in() else ":material/login:"),
 }
+
+if is_admin():
+    nav_pages["admin"] = st.Page(page_admin, title="Admin Panel", icon=":material/admin_panel_settings:")
 
 pg = st.navigation(list(nav_pages.values()), position="top")
 pg.run()

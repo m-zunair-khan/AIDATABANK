@@ -37,6 +37,7 @@ def init_sqlite_schema(conn: sqlite3.Connection):
     cursor.executescript("""
     PRAGMA foreign_keys = ON;
 
+    DROP TABLE IF EXISTS users;
     DROP TABLE IF EXISTS search_logs;
     DROP TABLE IF EXISTS comparison_logs;
     DROP TABLE IF EXISTS error_reports;
@@ -222,6 +223,15 @@ def init_sqlite_schema(conn: sqlite3.Connection):
         auth_type TEXT DEFAULT 'api_key',
         documentation_url TEXT,
         rate_limit_rpm INTEGER
+    );
+
+    CREATE TABLE users (
+        user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE,
+        email TEXT UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
 
     -- Create SQL Views
