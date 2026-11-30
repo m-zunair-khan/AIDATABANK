@@ -24,6 +24,12 @@ import streamlit as st
 from backend.services import BackendService, dsa_manager
 from backend.currencies import CURRENCIES
 from frontend.styles import format_country, format_context
+import db
+
+
+def is_cloud_mysql() -> bool:
+    """Return True if the active database backend is Cloud MySQL (not local SQLite fallback)."""
+    return db.is_mysql()
 
 
 # -----------------------------------------------------------------------------

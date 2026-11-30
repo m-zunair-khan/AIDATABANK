@@ -531,9 +531,13 @@ def get_benchmark_sync_status() -> List[Dict[str, Any]]:
                 b.name AS benchmark_name,
                 COUNT(CASE WHEN bs.source IS NOT NULL AND (
                     bs.source LIKE '%Official%' OR bs.source LIKE '%API%' OR bs.source LIKE '%Live%'
+                    OR bs.source LIKE '%Epoch%' OR bs.source LIKE '%LMArena%' OR bs.source LIKE '%EvalPlus%'
+                    OR bs.source LIKE '%SWE%' OR bs.source LIKE '%Verified%'
                 ) THEN 1 END) AS official_count,
                 COUNT(CASE WHEN bs.source IS NULL OR (
                     bs.source NOT LIKE '%Official%' AND bs.source NOT LIKE '%API%' AND bs.source NOT LIKE '%Live%'
+                    AND bs.source NOT LIKE '%Epoch%' AND bs.source NOT LIKE '%LMArena%' AND bs.source NOT LIKE '%EvalPlus%'
+                    AND bs.source NOT LIKE '%SWE%' AND bs.source NOT LIKE '%Verified%'
                 ) THEN 1 END) AS seeded_count,
                 COUNT(*) AS total_count,
                 MAX(bs.evaluated_date) AS last_synced
