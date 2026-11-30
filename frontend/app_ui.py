@@ -2326,6 +2326,8 @@ def page_account():
     st.write("")
     if st.button("Continue Browsing as Guest", use_container_width=False):
         st.switch_page(nav_pages["directory"])
+    if not data.db.is_mysql():
+        st.caption("⚠️ Cloud MySQL not connected (running in temporary local SQLite mode — accounts reset if the server restarts).")
 
 
 # ==============================================================================

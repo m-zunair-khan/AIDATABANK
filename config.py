@@ -20,8 +20,12 @@ def _get_setting(key: str, default: str = "") -> str:
         return val
     try:
         import streamlit as st
-        if hasattr(st, "secrets") and key in st.secrets:
-            return str(st.secrets[key])
+        if hasattr(st, "secrets"):
+            if key in st.secrets:
+                return str(st.secrets[key])
+            for section in ("mysql", "database", "db", "aiven"):
+                if section in st.secrets and key in st.secrets[section]:
+                    return str(st.secrets[section][key])
     except Exception:
         pass
     return default

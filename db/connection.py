@@ -34,6 +34,7 @@ def _init_mysql():
             "password": settings.DB_PASSWORD,
             "database": settings.DB_NAME,
             "connection_timeout": 5,
+            "autocommit": True,
         }
         ssl_ca = settings.DB_SSL_CA or "ca.pem"
         ssl_ca_path = os.path.join(str(settings.BASE_DIR), ssl_ca) if not os.path.isabs(ssl_ca) else ssl_ca
@@ -132,6 +133,7 @@ def execute_query(
         conn = None
         try:
             conn = _MYSQL_POOL.get_connection()
+            conn.autocommit = True
             cursor = conn.cursor(dictionary=True)
             cursor.execute(query, params)
             if fetch_one:
@@ -139,11 +141,14 @@ def execute_query(
             elif fetch_all:
                 result = cursor.fetchall()
             else:
-                conn.commit()
                 result = {"affected_rows": cursor.rowcount, "last_id": cursor.lastrowid}
             cursor.close()
             return result
         except Exception as e:
+            # Do not silently fall back to SQLite on constraint/validation errors (e.g. duplicate key, CHECK)
+            err_msg = str(e)
+            if any(code in err_msg for code in ("1062", "1452", "3819", "1048")):
+                raise
             # MySQL connection dropped or lost during query:
             # Fall back to SQLite instantly so the user UI never crashes!
             print(f"[!] MySQL error ({e}). Seamlessly falling back to SQLite...")
