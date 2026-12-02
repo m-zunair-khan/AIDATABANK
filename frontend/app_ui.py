@@ -1752,7 +1752,7 @@ print(response.json())"""
                     if sub_btn:
                         if r_title.strip() and r_body.strip():
                             data.submit_review(target_vid, r_name, r_stars, r_title.strip(), r_body.strip())
-                            _push_flash("Developer review submitted successfully!", icon="✅")
+                            _push_flash("Review submitted and sent to Admin Portal for approval!", icon="✅")
                             st.session_state.form_reset_nonce += 1
                             st.rerun()
                         else:
@@ -2097,7 +2097,7 @@ def page_reviews():
                     if pub_btn:
                         if rev_head.strip() and rev_det.strip():
                             data.submit_review(m_dict[target_m], rev_user, rev_score, rev_head.strip(), rev_det.strip())
-                            _push_flash("Review submitted successfully!", icon="✅")
+                            _push_flash("Review submitted and sent to Admin Portal for approval!", icon="✅")
                             st.session_state.form_reset_nonce += 1
                             st.rerun()
                         else:
@@ -2450,17 +2450,18 @@ def page_admin():
         st.error("Access Denied: This window is restricted to administrators only.")
         return
 
-    tab_mod, tab_inc, tab_catalog, tab_users, tab_audit = st.tabs([
-        "Pending Reviews",
+    pending = auth.get_pending_reviews_admin()
+    tab_mod, tab_inc, tab_models, tab_sync, tab_users, tab_audit = st.tabs([
+        f"Review Moderation ({len(pending)})",
         "Incident Triage",
-        "Catalog & Benchmark Sync",
-        "Users & Diagnostics",
+        "Manage Models",
+        "Live Data & Sync",
+        "Users & System",
         "Activity Analytics",
     ])
 
     with tab_mod:
-        pending = auth.get_pending_reviews_admin()
-        st.markdown(f"#### Pending Reviews ({len(pending)})")
+        st.markdown(f"#### Pending Approval Queue ({len(pending)})")
         if not pending:
             st.success("All user reviews have been moderated!")
         else:
@@ -2470,20 +2471,36 @@ def page_admin():
                     with c1:
                         st.markdown(f"**{rev['version_name']}** — {'★' * int(rev['rating'])} ({rev['rating']}/5) by `@{rev['reviewer_name']}`")
                         st.markdown(f"*{rev.get('title', '')}*: {rev.get('review_text', '')}")
+                        st.caption(f"Submitted: {str(rev.get('created_at', ''))[:19]}")
                     with c2:
                         if st.button("Approve", key=f"adm_app_{rev['review_id']}", type="primary", use_container_width=True):
                             auth.set_review_approval(rev["review_id"], True)
+                            _push_flash(f"Approved review for {rev['version_name']}!", icon="✅")
                             st.rerun()
                     with c3:
                         if st.button("Reject", key=f"adm_rej_{rev['review_id']}", use_container_width=True):
                             auth.set_review_approval(rev["review_id"], False)
+                            _push_flash("Review rejected and removed.", icon="🗑️")
                             st.rerun()
+
+        st.divider()
+        approved_revs = auth.get_approved_reviews_admin(limit=25)
+        with st.expander(f"Recently Approved Reviews ({len(approved_revs)})", expanded=False):
+            if approved_revs:
+                st.dataframe(pd.DataFrame(approved_revs), use_container_width=True, hide_index=True)
+            else:
+                st.info("No approved reviews found.")
 
     with tab_inc:
         incidents = auth.get_all_incidents_admin()
-        st.markdown(f"#### All Reported Incidents ({len(incidents)})")
         statuses = ["open", "investigating", "confirmed", "resolved", "wont_fix"]
-        for inc in incidents[:25]:
+        inc_h1, inc_h2 = st.columns([3, 1.5])
+        with inc_h1:
+            st.markdown(f"#### Reported Incidents ({len(incidents)})")
+        with inc_h2:
+            inc_filter_s = st.selectbox("Filter Status:", ["All"] + statuses, key="adm_inc_filter_status", label_visibility="collapsed")
+        filtered_incs = incidents if inc_filter_s == "All" else [i for i in incidents if i.get("status") == inc_filter_s]
+        for inc in filtered_incs[:25]:
             with st.container(border=True):
                 ic1, ic2, ic3 = st.columns([4.5, 1.8, 1])
                 with ic1:
@@ -2497,49 +2514,14 @@ def page_admin():
                 with ic3:
                     if st.button("Save", key=f"adm_inc_btn_{inc['report_id']}", use_container_width=True):
                         auth.update_incident_status_admin(inc["report_id"], new_s)
-                        st.success("Updated!")
+                        _push_flash(f"Incident #{inc['report_id']} updated to '{new_s}'.", icon="✅")
                         st.rerun()
 
-    with tab_catalog:
-        st.markdown("#### Live Catalog & Benchmark Sync")
-        sync_c1, sync_c2 = st.columns(2)
-        with sync_c1:
-            if st.button("Run Live Benchmark Sync Now", type="primary", key="adm_sync_bench_btn", use_container_width=True):
-                from db.sync_benchmarks import sync_live_benchmarks
-                with st.spinner("Fetching official SWE-bench, LMArena, EvalPlus & Epoch AI leaderboards..."):
-                    res = sync_live_benchmarks()
-                st.success(f"Synced {res.get('total_updated', 0)} official benchmark scores across all feeds ({res['db_mode']}).")
-                st.rerun()
-        with sync_c2:
-            if st.button("Sync New Models (OpenRouter API)", key="adm_sync_models_btn", use_container_width=True):
-                from db.sync_models import sync_openrouter_models
-                with st.spinner("Fetching new models from OpenRouter & matching benchmarks..."):
-                    res = sync_openrouter_models()
-                st.success(
-                    f"Added {res['added']} new models ({res['skipped']} skipped) + "
-                    f"{res['swe_bench_updated']} SWE-bench & {res['lmarena_updated']} LMArena scores ({res['db_mode']})."
-                )
-                st.rerun()
-
-        st.markdown("**Benchmark Sync Status (Official vs Seeded)**")
-        sync_status = auth.get_benchmark_sync_status()
-        if sync_status:
-            df_sync = pd.DataFrame(sync_status)
-            df_sync = df_sync.rename(columns={
-                "benchmark_name": "Benchmark", "official_count": "Official (Live)",
-                "seeded_count": "Seeded (Baseline)", "total_count": "Total Scores",
-                "last_synced": "Last Synced",
-            })
-            df_sync = df_sync[["Benchmark", "Official (Live)", "Seeded (Baseline)", "Total Scores", "Last Synced"]]
-            st.dataframe(df_sync, use_container_width=True, hide_index=True)
-        else:
-            st.info("No benchmark sync data available.")
-
-        st.divider()
+    with tab_models:
         c_add, c_del = st.columns(2)
         with c_add:
             st.markdown("#### Register New Model Version")
-            st.caption("Prices are stored in USD base and automatically converted to every user currency.")
+            st.caption("Base prices are stored in USD and auto-converted across all billing currencies.")
             fams = auth.get_families_admin()
             fam_map = {f"{f['provider_name']} — {f['family_name']}": f["family_id"] for f in fams}
             _adm_nonce = st.session_state.form_reset_nonce
@@ -2576,19 +2558,22 @@ def page_admin():
             st.markdown("#### Archive / Remove Model Version")
             all_m = data.get_model_selection_list()
             del_map = {f"[{m['version_id']}] {m['version_name']}": m["version_id"] for m in all_m}
-            sel_del = st.selectbox("Select Model:", list(del_map.keys()), key="adm_del_model_sel")
-            st.caption("**Archive** hides the model from public views but keeps all data intact. **Hard Delete** permanently removes it.")
-            d1, d2 = st.columns(2)
-            with d1:
-                if st.button("Archive (Soft)", key="adm_archive_model_btn", use_container_width=True):
-                    auth.archive_model_admin(del_map[sel_del])
-                    st.success(f"Archived: {sel_del}")
-                    st.rerun()
-            with d2:
-                if st.button("Hard Delete", key="adm_del_model_btn", use_container_width=True, type="primary"):
-                    auth.delete_model_admin(del_map[sel_del])
-                    st.success(f"Deleted: {sel_del}")
-                    st.rerun()
+            if del_map:
+                sel_del = st.selectbox("Select Active Model:", list(del_map.keys()), key="adm_del_model_sel")
+                st.caption("**Archive** hides the model from public views while keeping data intact. **Hard Delete** permanently removes it.")
+                d1, d2 = st.columns(2)
+                with d1:
+                    if st.button("Archive (Soft)", key="adm_archive_model_btn", use_container_width=True):
+                        auth.archive_model_admin(del_map[sel_del])
+                        _push_flash(f"Archived: {sel_del}", icon="📦")
+                        st.rerun()
+                with d2:
+                    if st.button("Hard Delete", key="adm_del_model_btn", use_container_width=True, type="primary"):
+                        auth.delete_model_admin(del_map[sel_del])
+                        _push_flash(f"Deleted: {sel_del}", icon="🗑️")
+                        st.rerun()
+            else:
+                st.info("No active models found.")
 
         st.divider()
         st.markdown("#### Archived / Discontinued Models")
@@ -2601,29 +2586,72 @@ def page_admin():
                 with arc_col2:
                     if st.button("Restore", key=f"adm_restore_{arc['version_id']}", use_container_width=True):
                         auth.restore_model_admin(arc["version_id"])
-                        st.success(f"Restored: {arc['version_name']}")
+                        _push_flash(f"Restored: {arc['version_name']}", icon="♻️")
                         st.rerun()
         else:
             st.info("No archived models.")
 
+    with tab_sync:
+        st.markdown("#### Official API & Leaderboard Feeds")
+        sync_c1, sync_c2 = st.columns(2)
+        with sync_c1:
+            if st.button("Run Live Benchmark Sync Now", type="primary", key="adm_sync_bench_btn", use_container_width=True):
+                from db.sync_benchmarks import sync_live_benchmarks
+                with st.spinner("Fetching official SWE-bench, LMArena, EvalPlus & Epoch AI leaderboards..."):
+                    res = sync_live_benchmarks()
+                _push_flash(f"Synced {res.get('total_updated', 0)} official benchmark scores ({res['db_mode']}).", icon="✅")
+                st.rerun()
+        with sync_c2:
+            if st.button("Sync New Models (OpenRouter API)", key="adm_sync_models_btn", use_container_width=True):
+                from db.sync_models import sync_openrouter_models
+                with st.spinner("Fetching new models from OpenRouter & matching benchmarks..."):
+                    res = sync_openrouter_models()
+                _push_flash(
+                    f"Added {res['added']} new models ({res['skipped']} skipped) + "
+                    f"{res['swe_bench_updated']} SWE-bench & {res['lmarena_updated']} LMArena scores ({res['db_mode']}).",
+                    icon="✅",
+                )
+                st.rerun()
+
+        st.divider()
+        st.markdown("#### Benchmark Sync Status (Official vs Seeded)")
+        sync_status = auth.get_benchmark_sync_status()
+        if sync_status:
+            df_sync = pd.DataFrame(sync_status)
+            df_sync = df_sync.rename(columns={
+                "benchmark_name": "Benchmark", "official_count": "Official (Live)",
+                "seeded_count": "Seeded (Baseline)", "total_count": "Total Scores",
+                "last_synced": "Last Synced",
+            })
+            df_sync = df_sync[["Benchmark", "Official (Live)", "Seeded (Baseline)", "Total Scores", "Last Synced"]]
+            st.dataframe(df_sync, use_container_width=True, hide_index=True)
+        else:
+            st.info("No benchmark sync data available.")
+
     with tab_users:
+        st.markdown("#### Registered Users Directory")
+        users_rows = auth.get_all_users_admin()
+        if users_rows:
+            st.dataframe(pd.DataFrame(users_rows), use_container_width=True, hide_index=True)
+        else:
+            st.info("No registered users found.")
+
+        st.divider()
         st.markdown("#### System Cache & Search Index Controls")
         d1, d2 = st.columns(2)
         with d1:
             if st.button("Clear Query Cache", use_container_width=True, key="adm_flush_cache_btn"):
                 from backend.services.dsa_manager import dsa_manager
                 dsa_manager.cache_clear()
-                st.success("Query cache cleared!")
+                _push_flash("Query cache cleared!", icon="✅")
+                st.rerun()
         with d2:
             if st.button("Rebuild Search Index", use_container_width=True, key="adm_rebuild_dsa_btn"):
                 stats = auth.rebuild_dsa_indexes_admin()
-                st.success(f"Rebuilt search index ({stats['trie_entries']} entries, {stats['sorted_models']} models).")
+                _push_flash(f"Rebuilt search index ({stats['trie_entries']} entries, {stats['sorted_models']} models).", icon="✅")
+                st.rerun()
 
-        st.markdown("#### Registered Users")
-        users_rows = auth.get_all_users_admin()
-        if users_rows:
-            st.dataframe(pd.DataFrame(users_rows), use_container_width=True, hide_index=True)
-
+        st.divider()
         st.markdown("#### Database Table Row Counts (18 Tables)")
         t_counts = auth.get_table_counts_admin()
         df_tc = pd.DataFrame([{"Table": k, "Rows": v} for k, v in t_counts.items()])

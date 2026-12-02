@@ -359,6 +359,22 @@ def get_pending_reviews_admin() -> List[Dict[str, Any]]:
     )
 
 
+def get_approved_reviews_admin(limit: int = 25) -> List[Dict[str, Any]]:
+    """Return recently approved user reviews."""
+    return db.execute_query(
+        """
+        SELECT ur.review_id, mv.version_name, ur.reviewer_name, ur.rating,
+               ur.title, ur.review_text, ur.created_at
+        FROM user_reviews ur
+        JOIN model_versions mv ON ur.version_id = mv.version_id
+        WHERE ur.is_approved = 1 OR ur.is_approved = TRUE
+        ORDER BY ur.created_at DESC
+        LIMIT %s
+        """,
+        (limit,),
+    )
+
+
 def set_review_approval(review_id: int, approved: bool) -> None:
     """Approve or reject (delete) a pending user review."""
     if approved:
@@ -479,21 +495,27 @@ def add_model_admin(
         return False, f"External ID '{ext}' already exists."
 
     is_free = 1 if (input_price == 0 and output_price == 0) else 0
-    res = db.execute_query(
-        """
-        INSERT INTO model_versions (
-            family_id, version_name, external_id, release_date, status,
-            context_length, max_output_tokens, input_modalities, output_modalities,
-            is_free, has_free_tier, supports_tool_use, supports_reasoning,
-            supports_structured_output, description
-        ) VALUES (%s, %s, %s, CURRENT_DATE, 'active', %s, %s, 'text', 'text', %s, %s, %s, %s, 1, %s)
-        """,
-        (
-            family_id, vname, ext, int(context_length), int(max_output_tokens),
-            is_free, is_free, int(supports_tool_use), int(supports_reasoning), description.strip(),
-        ),
-        fetch_all=False,
-    )
+    try:
+        res = db.execute_query(
+            """
+            INSERT INTO model_versions (
+                family_id, version_name, external_id, release_date, status,
+                context_length, max_output_tokens, input_modalities, output_modalities,
+                is_free, has_free_tier, supports_tool_use, supports_reasoning,
+                supports_structured_output, description
+            ) VALUES (%s, %s, %s, CURRENT_DATE, 'active', %s, %s, 'text', 'text', %s, %s, %s, %s, 1, %s)
+            """,
+            (
+                family_id, vname, ext, int(context_length), int(max_output_tokens),
+                is_free, is_free, int(supports_tool_use), int(supports_reasoning), description.strip(),
+            ),
+            fetch_all=False,
+        )
+    except Exception as exc:
+        err_str = str(exc)
+        if "1062" in err_str or "UNIQUE" in err_str.upper():
+            return False, f"A model with External ID '{ext}' already exists."
+        raise
     vid = res.get("last_id") if isinstance(res, dict) else None
     if not vid:
         row = db.execute_query("SELECT version_id FROM model_versions WHERE external_id = %s", (ext,), fetch_one=True)

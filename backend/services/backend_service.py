@@ -103,10 +103,11 @@ class BackendService:
 
     @staticmethod
     def get_model_selection_list() -> List[Dict[str, Any]]:
-        """Returns minimal model list (id, name, provider) for dropdown selectors."""
+        """Returns minimal active model list (id, name, provider) for dropdown selectors."""
         return db.execute_query("""
             SELECT version_id, version_name, provider_name
             FROM v_model_full_details
+            WHERE status = 'active'
             ORDER BY version_name
         """)
 
@@ -274,10 +275,10 @@ class BackendService:
 
     @staticmethod
     def submit_user_review(version_id: int, reviewer_name: str, rating: int, title: str, review_text: str) -> bool:
-        """Publishes a new user review directly to the platform."""
+        """Submits a new user review as pending (is_approved=0) for Admin Portal approval."""
         db.execute_query("""
             INSERT INTO user_reviews (version_id, reviewer_name, rating, title, review_text, is_approved)
-            VALUES (%s, %s, %s, %s, %s, 1)
+            VALUES (%s, %s, %s, %s, %s, 0)
         """, (version_id, reviewer_name, rating, title, review_text), fetch_all=False)
         return True
 
