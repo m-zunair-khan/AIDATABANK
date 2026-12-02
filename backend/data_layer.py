@@ -665,15 +665,41 @@ def get_model(model_id: int, currency: str = "USD ($)") -> Optional[Dict[str, An
     api_gateway = BackendService.get_model_api_gateway(model_id)
 
     pricing_history = []
-    for r in pricing_raw:
-        in_usd = r.get("input_price_per_1m_tokens")
-        out_usd = r.get("output_price_per_1m_tokens")
+    n_ph = len(pricing_raw)
+    for idx, r in enumerate(pricing_raw):
+        in_usd = float(r.get("input_price_per_1m_tokens") or 0.0)
+        out_usd = float(r.get("output_price_per_1m_tokens") or 0.0)
+
+        # Compute % change compared to the chronologically older snapshot (next row since sorted DESC)
+        in_chg = "Initial"
+        out_chg = "Initial"
+        if idx + 1 < n_ph:
+            prev_in = float(pricing_raw[idx + 1].get("input_price_per_1m_tokens") or 0.0)
+            prev_out = float(pricing_raw[idx + 1].get("output_price_per_1m_tokens") or 0.0)
+            if prev_in > 0:
+                pct_in = ((in_usd - prev_in) / prev_in) * 100.0
+                in_chg = f"{pct_in:+.1f}%"
+            elif in_usd > 0:
+                in_chg = "Paid"
+            else:
+                in_chg = "0.0%"
+            if prev_out > 0:
+                pct_out = ((out_usd - prev_out) / prev_out) * 100.0
+                out_chg = f"{pct_out:+.1f}%"
+            elif out_usd > 0:
+                out_chg = "Paid"
+            else:
+                out_chg = "0.0%"
+
         pricing_history.append({
+            "Status": "Current" if idx == 0 else "Previous",
             "Effective Date": str(r.get("effective_date", ""))[:10],
-            "Input / 1M": round(float(in_usd) * rate, 4) if in_usd is not None else 0.0,
-            "Output / 1M": round(float(out_usd) * rate, 4) if out_usd is not None else 0.0,
-            "Input (USD Base)": round(float(in_usd), 4) if in_usd is not None else 0.0,
-            "Output (USD Base)": round(float(out_usd), 4) if out_usd is not None else 0.0,
+            "Input / 1M": round(in_usd * rate, 4),
+            "Output / 1M": round(out_usd * rate, 4),
+            "Input Change": in_chg,
+            "Output Change": out_chg,
+            "Input (USD Base)": round(in_usd, 4),
+            "Output (USD Base)": round(out_usd, 4),
         })
 
     in_price_usd = float(profile.get("input_price_per_1m_tokens") or 0.0)
@@ -879,7 +905,13 @@ REPORTS_REGISTRY = {
             FROM model_versions mv
             JOIN model_families mf ON mv.family_id = mf.family_id
             JOIN providers p ON mf.provider_id = p.provider_id
-            JOIN pricing_history ph ON mv.version_id = ph.version_id
+            JOIN pricing_history ph ON ph.pricing_id = (
+                SELECT ph2.pricing_id
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+                ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                LIMIT 1
+            )
             WHERE ph.input_price_per_1m_tokens IS NOT NULL
             ORDER BY ph.input_price_per_1m_tokens ASC
             LIMIT 20
@@ -896,7 +928,13 @@ REPORTS_REGISTRY = {
             JOIN model_versions mv ON bs.version_id = mv.version_id
             JOIN model_families mf ON mv.family_id = mf.family_id
             JOIN providers p ON mf.provider_id = p.provider_id
-            LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+            LEFT JOIN pricing_history ph ON ph.pricing_id = (
+                SELECT ph2.pricing_id
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+                ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                LIMIT 1
+            )
             WHERE b.name = 'Chatbot Arena Elo'
             ORDER BY bs.score DESC
             LIMIT 20
@@ -913,7 +951,13 @@ REPORTS_REGISTRY = {
             JOIN model_versions mv ON bs.version_id = mv.version_id
             JOIN model_families mf ON mv.family_id = mf.family_id
             JOIN providers p ON mf.provider_id = p.provider_id
-            LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+            LEFT JOIN pricing_history ph ON ph.pricing_id = (
+                SELECT ph2.pricing_id
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+                ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                LIMIT 1
+            )
             WHERE b.name = 'SWE-bench Verified'
             ORDER BY bs.score DESC
             LIMIT 20
@@ -928,7 +972,13 @@ REPORTS_REGISTRY = {
             FROM model_versions mv
             JOIN model_families mf ON mv.family_id = mf.family_id
             JOIN providers p ON mf.provider_id = p.provider_id
-            LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+            LEFT JOIN pricing_history ph ON ph.pricing_id = (
+                SELECT ph2.pricing_id
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+                ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                LIMIT 1
+            )
             WHERE mv.context_length >= 100000
             ORDER BY mv.context_length DESC
             LIMIT 20

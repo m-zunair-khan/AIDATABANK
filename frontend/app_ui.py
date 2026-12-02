@@ -285,6 +285,49 @@ def render_guest_gate(action_label: str, key_prefix: str):
     if st.button(f"Sign In / Sign Up to {action_label}", key=f"{key_prefix}_gate_btn", type="primary"):
         st.switch_page(nav_pages["account"])
 
+
+def _render_export_bar(records, filename_base: str, key_prefix: str, label: str = "") -> None:
+    """Render login-gated Export CSV and Export JSON buttons for any table or chart dataset."""
+    if records is None:
+        return
+    df_exp = records if isinstance(records, pd.DataFrame) else pd.DataFrame(records)
+    if df_exp.empty:
+        return
+
+    safe_name = "".join(c if c.isalnum() or c in ("_", "-") else "_" for c in filename_base.lower()).strip("_") or "nexus_export"
+    st.write("")
+    if label:
+        st.caption(label)
+    ec1, ec2, _ = st.columns([1.6, 1.6, 4.0])
+    if is_logged_in():
+        csv_bytes = df_exp.to_csv(index=False).encode("utf-8")
+        json_str = df_exp.to_json(orient="records", indent=2, default_handler=str)
+        with ec1:
+            st.download_button(
+                "Export CSV",
+                data=csv_bytes,
+                file_name=f"{safe_name}.csv",
+                mime="text/csv",
+                key=f"{key_prefix}_csv_dl",
+                use_container_width=True,
+            )
+        with ec2:
+            st.download_button(
+                "Export JSON",
+                data=json_str,
+                file_name=f"{safe_name}.json",
+                mime="application/json",
+                key=f"{key_prefix}_json_dl",
+                use_container_width=True,
+            )
+    else:
+        with ec1:
+            if st.button("Sign In to Export CSV", key=f"{key_prefix}_csv_gate", use_container_width=True):
+                st.switch_page(nav_pages["account"])
+        with ec2:
+            if st.button("Sign In to Export JSON", key=f"{key_prefix}_json_gate", use_container_width=True):
+                st.switch_page(nav_pages["account"])
+
 DEFAULT_FILTERS = {
     "q": "",
     "providers": [],
@@ -951,6 +994,12 @@ def page_directory():
                         else:
                             st.toast("Model is already in comparison list.")
 
+    # Catalog export bar (Table & Cards views)
+    _dir_export_cols = ["Model", "Lab", "Context", "Input / 1M", "Output / 1M", "Rating", "Capabilities"]
+    _df_dir_exp = pd.DataFrame(catalog_models)[_dir_export_cols].copy()
+    _df_dir_exp["Currency"] = st.session_state.currency
+    _render_export_bar(_df_dir_exp, "nexus_models_catalog", "dir_catalog_export")
+
 
 # ==============================================================================
 # WORKSPACE 2: HEAD-TO-HEAD COMPARISON
@@ -1153,6 +1202,25 @@ def page_compare():
             ]
         ).properties(height=360)
         st.altair_chart(apply_altair_dark_theme(h_chart), use_container_width=True)
+        _render_export_bar(df_bench, "nexus_comparison_benchmarks", "cmp_bench_export", label="Export Benchmark Comparison")
+
+    _cmp_spec_rows = [
+        {
+            "Model": m["version_name"],
+            "Provider": m["provider_name"],
+            "Country": m["headquarters_country"],
+            f"Input / 1M ({sym})": m["input_price_conv"],
+            f"Output / 1M ({sym})": m["output_price_conv"],
+            f"Est Monthly Cost ({sym})": round(m["monthly_cost"], 2),
+            "Context Window": m["context_length"],
+            "Max Output": m["max_output_tokens"],
+            "Rating": m["avg_rating"],
+            "Tool Calling": bool(m["supports_tool_use"]),
+            "Reasoning": bool(m["supports_reasoning"]),
+        }
+        for m in models_list
+    ]
+    _render_export_bar(_cmp_spec_rows, "nexus_model_comparison_specs", "cmp_specs_export", label="Export Model Specification Comparison")
 
     # Executive Decision Verdict & Strategic Conclusion
     m1_data = cmp_res["models_data"][0]
@@ -1322,6 +1390,7 @@ def page_leaderboard():
                     "Price": st.column_config.NumberColumn(f"Price ({sym}/1M)", format=f"{sym}%.3f"),
                 }
             )
+            _render_export_bar(df_board, f"nexus_leaderboard_{sel_suite}", "lead_score_export")
 
     with tab_cost:
         st.markdown("#### Lowest Token Ingestion Cost")
@@ -1341,6 +1410,7 @@ def page_leaderboard():
                     "Context": st.column_config.NumberColumn("Context Window", format="%d"),
                 }
             )
+            _render_export_bar(df_cost, "nexus_leaderboard_cost_efficiency", "lead_cost_export")
 
     with tab_context:
         st.markdown("#### Frontier Context Window Capacity")
@@ -1360,6 +1430,7 @@ def page_leaderboard():
                     "Input / 1M": st.column_config.NumberColumn(f"Input / 1M ({sym})", format=f"{sym}%.3f"),
                 }
             )
+            _render_export_bar(df_ctx, "nexus_leaderboard_context_scaling", "lead_ctx_export")
 
     with tab_rating:
         st.markdown("#### Highest Developer Satisfaction")
@@ -1379,6 +1450,7 @@ def page_leaderboard():
                     "Context": st.column_config.NumberColumn("Context Window", format="%d"),
                 }
             )
+            _render_export_bar(df_rate, "nexus_leaderboard_developer_ratings", "lead_rate_export")
 
     with tab_all:
         st.markdown("#### Frontier Multi-Suite Benchmark Comparison Matrix")
@@ -1519,6 +1591,7 @@ def page_leaderboard():
                     if sel_mat_vid:
                         st.session_state.selected_models = sel_mat_vid
                         st.switch_page(nav_pages["profile"])
+            _render_export_bar(df_mat.drop(columns=["version_id"], errors="ignore"), "nexus_all_benchmarks_matrix", "lead_matrix_export")
         else:
             st.info("No models match the selected benchmark filters.")
 
@@ -1605,8 +1678,9 @@ def page_profile():
         api_data = model_detail["api_gateway"]
         if api_data:
             st.markdown("#### API Gateway Specification")
-            st.caption(f"Base Endpoint: `{api_data['base_url']}` | Auth: {api_data['auth_type']} | Rate Limit: {api_data['rate_limit_rpm']} RPM")
-            snippet = f"""import requests
+            if is_logged_in():
+                st.caption(f"Base Endpoint: `{api_data['base_url']}` | Auth: {api_data['auth_type']} | Rate Limit: {api_data['rate_limit_rpm']} RPM")
+                snippet = f"""import requests
 
 response = requests.post(
     "{api_data['base_url']}/chat/completions",
@@ -1614,21 +1688,76 @@ response = requests.post(
     json={{"model": "{model_data.get('external_id', '')}", "messages": [{{"role": "user", "content": "Explain quantum cryptography."}}]}}
 )
 print(response.json())"""
-            st.code(snippet, language="python")
+                st.code(snippet, language="python")
+                _render_export_bar(
+                    [{
+                        "model": model_data.get("version_name", ""),
+                        "external_id": model_data.get("external_id", ""),
+                        "base_url": api_data.get("base_url", ""),
+                        "endpoint": f"{api_data.get('base_url', '')}/chat/completions",
+                        "auth_type": api_data.get("auth_type", ""),
+                        "rate_limit_rpm": api_data.get("rate_limit_rpm", ""),
+                    }],
+                    f"nexus_{model_data.get('version_name', 'model')}_api_spec",
+                    f"prof_api_export_{target_vid}",
+                )
+            else:
+                st.caption(f"Auth: {api_data['auth_type']} | Rate Limit: {api_data['rate_limit_rpm']} RPM")
+                render_guest_gate("view and copy the API Gateway specification", f"prof_api_{target_vid}")
 
     with tab_pricing:
-        st.markdown(f"#### Pricing Ledger ({curr_info['name']} · {curr_info['code']})")
-        if model_detail["pricing_history"]:
+        st.markdown(f"#### Current & Previous Pricing Track ({curr_info['name']} · {curr_info['code']})")
+        ph_list = model_detail["pricing_history"]
+        if ph_list:
+            cur_ph = ph_list[0]
+            p_k1, p_k2, p_k3 = st.columns(3)
+            p_k1.metric("Current Input / 1M", f"{sym}{float(cur_ph.get('Input / 1M', 0)):.4f}", delta=cur_ph.get("Input Change") if cur_ph.get("Input Change") != "Initial" else None, delta_color="inverse")
+            p_k2.metric("Current Output / 1M", f"{sym}{float(cur_ph.get('Output / 1M', 0)):.4f}", delta=cur_ph.get("Output Change") if cur_ph.get("Output Change") != "Initial" else None, delta_color="inverse")
+            p_k3.metric("Effective Since", str(cur_ph.get("Effective Date", "—")))
+
+            prev_ph = ph_list[1:]
+            st.markdown("##### Previous Pricing History Track" if prev_ph else "##### Pricing History Ledger")
+            if not prev_ph:
+                st.caption("Showing initial launch pricing record (no prior price adjustments recorded yet).")
+
+            if len(ph_list) >= 2:
+                df_ph_plot = pd.DataFrame([
+                    {"Date": r["Effective Date"], "Type": "Input / 1M", "Price": float(r["Input / 1M"])}
+                    for r in reversed(ph_list)
+                ] + [
+                    {"Date": r["Effective Date"], "Type": "Output / 1M", "Price": float(r["Output / 1M"])}
+                    for r in reversed(ph_list)
+                ])
+                ph_chart = (
+                    alt.Chart(df_ph_plot)
+                    .mark_line(point=True, strokeWidth=2.5)
+                    .encode(
+                        x=alt.X("Date:N", sort=None, title="Effective Date"),
+                        y=alt.Y("Price:Q", title=f"Price per 1M Tokens ({curr_info['code']} {sym})"),
+                        color=alt.Color("Type:N", scale=alt.Scale(domain=["Input / 1M", "Output / 1M"], range=["#C8F169", "#38BDF8"]), legend=alt.Legend(title=None, orient="top")),
+                        tooltip=["Date", "Type", "Price"],
+                    )
+                    .properties(height=230)
+                )
+                st.altair_chart(apply_altair_dark_theme(ph_chart), use_container_width=True)
+
             ph_rows_html = ""
-            for r in model_detail["pricing_history"]:
+            for r in ph_list:
                 eff_date = str(r.get("Effective Date", ""))[:10]
                 in_p = float(r.get("Input / 1M", 0))
                 out_p = float(r.get("Output / 1M", 0))
+                status_lbl = r.get("Status", "Current")
+                status_badge = '<span class="nexus-badge badge-lime">Current</span>' if status_lbl == "Current" else '<span class="nexus-badge badge-neutral">Previous</span>'
+                in_chg = r.get("Input Change", "Initial")
+                out_chg = r.get("Output Change", "Initial")
                 ph_rows_html += f"""
                 <tr>
+                    <td>{status_badge}</td>
                     <td style="color: #A3A89C; font-family: var(--font-mono);">{eff_date}</td>
                     <td class="num" style="color: #C8F169; font-weight: 600;">{sym}{in_p:.4f}</td>
                     <td class="num">{sym}{out_p:.4f}</td>
+                    <td class="num" style="color: #A3A89C; font-family: var(--font-mono);">{in_chg}</td>
+                    <td class="num" style="color: #A3A89C; font-family: var(--font-mono);">{out_chg}</td>
                 </tr>
                 """
             render_html(f"""
@@ -1636,9 +1765,12 @@ print(response.json())"""
                 <table class="nexus-table">
                     <thead>
                         <tr>
+                            <th>Track</th>
                             <th>Effective Date</th>
                             <th class="num">Input / 1M ({curr_info['code']} {sym})</th>
                             <th class="num">Output / 1M ({curr_info['code']} {sym})</th>
+                            <th class="num">Input Δ</th>
+                            <th class="num">Output Δ</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1647,6 +1779,18 @@ print(response.json())"""
                 </table>
             </div>
             """)
+            _df_ph_exp = pd.DataFrame([
+                {
+                    "Status": r.get("Status", ""),
+                    "Effective Date": r.get("Effective Date", ""),
+                    f"Input / 1M ({curr_info['code']})": r.get("Input / 1M", 0.0),
+                    f"Output / 1M ({curr_info['code']})": r.get("Output / 1M", 0.0),
+                    "Input Change": r.get("Input Change", ""),
+                    "Output Change": r.get("Output Change", ""),
+                }
+                for r in ph_list
+            ])
+            _render_export_bar(_df_ph_exp, f"nexus_{model_data.get('version_name', 'model')}_pricing_track", f"prof_pricing_export_{target_vid}")
         else:
             st.info("No historical pricing records found.")
 
@@ -1693,6 +1837,7 @@ print(response.json())"""
             with b_c2:
                 if st.button("View in Leaderboard →", key="prof_view_in_leaderboard_btn", type="primary", use_container_width=True):
                     st.switch_page(nav_pages["leaderboard"])
+            _render_export_bar(df_br, f"nexus_{model_data.get('version_name', 'model')}_benchmarks", f"prof_bench_export_{target_vid}")
         else:
             st.info("No quantitative benchmark evaluation records registered for this model.")
 
@@ -1712,6 +1857,7 @@ print(response.json())"""
                 for w in workloads
             ])
             render_html(f'<div class="nexus-spec-grid">{uc_cards}</div>')
+            _render_export_bar(workloads, f"nexus_{model_data.get('version_name', 'model')}_usecases", f"prof_uc_export_{target_vid}")
         else:
             st.info("No use-case assessments available.")
 
@@ -1750,6 +1896,7 @@ print(response.json())"""
                 </table>
             </div>
             """)
+            _render_export_bar(model_reviews, f"nexus_{model_data.get('version_name', 'model')}_reviews", f"prof_rev_export_{target_vid}")
         else:
             st.info("No developer reviews submitted for this model yet.")
 
@@ -1822,6 +1969,7 @@ print(response.json())"""
                 </table>
             </div>
             """)
+            _render_export_bar(incidents, f"nexus_{model_data.get('version_name', 'model')}_incidents", f"prof_inc_export_{target_vid}")
         else:
             st.success("Zero active incidents recorded for this model.")
 
@@ -1977,6 +2125,7 @@ def page_matcher():
                 </div>
             </div>
             """)
+            _render_export_bar(matches, "nexus_cost_matcher_recommendations", "matcher_export")
         else:
             st.warning("No models found within this price range and context length. Loosen your budget cap.")
 
@@ -2053,6 +2202,7 @@ def page_reviews():
                 </table>
             </div>
             """)
+            _render_export_bar(all_incidents, "nexus_incidents_ledger", "rev_inc_export")
         else:
             st.info("Zero active production incidents matching criteria.")
 
@@ -2092,6 +2242,7 @@ def page_reviews():
                 </table>
             </div>
             """)
+            _render_export_bar(all_reviews, "nexus_community_reviews", "rev_all_export")
         else:
             st.info("No reviews logged yet.")
 
@@ -2593,6 +2744,27 @@ def page_admin():
             else:
                 st.info("No active models found.")
 
+            st.divider()
+            st.markdown("#### Update Model Pricing (Preserve Previous Track)")
+            st.caption("Appends a new dated row to `pricing_history` so previous prices remain visible in Model Profile.")
+            if del_map:
+                _p_nonce = st.session_state.form_reset_nonce
+                with st.form(f"adm_update_price_form_{_p_nonce}", clear_on_submit=False):
+                    sel_p_mod = st.selectbox("Model to Re-price:", list(del_map.keys()), key=f"adm_price_mod_sel_{_p_nonce}")
+                    up1, up2 = st.columns(2)
+                    with up1:
+                        new_in_p = st.number_input("New Input ($ USD / 1M):", min_value=0.0, value=1.0, step=0.05)
+                    with up2:
+                        new_out_p = st.number_input("New Output ($ USD / 1M):", min_value=0.0, value=3.0, step=0.05)
+                    if st.form_submit_button("Append Price Update", type="primary"):
+                        ok_p, msg_p = auth.add_model_price_snapshot_admin(del_map[sel_p_mod], float(new_in_p), float(new_out_p))
+                        if ok_p:
+                            _push_flash(msg_p, icon="✅")
+                            st.session_state.form_reset_nonce += 1
+                            st.rerun()
+                        else:
+                            st.error(msg_p)
+
         st.divider()
         st.markdown("#### Archived / Discontinued Models")
         archived = auth.get_archived_models_admin()
@@ -2820,6 +2992,7 @@ def page_profile_settings():
                 "review_text": "Review", "is_approved": "Status", "created_at": "Date"
             })
             st.dataframe(df_rev[["Model", "Rating", "Title", "Status", "Date"]], use_container_width=True, hide_index=True)
+            _render_export_bar(df_rev[["Model", "Rating", "Title", "Review", "Status", "Date"]], "nexus_my_reviews", "settings_rev_export")
         else:
             st.info("You haven't submitted any reviews yet.")
 
@@ -2832,6 +3005,7 @@ def page_profile_settings():
                 "description": "Description", "status": "Status", "created_at": "Date"
             })
             st.dataframe(df_inc[["Model", "Type", "Severity", "Status", "Date"]], use_container_width=True, hide_index=True)
+            _render_export_bar(df_inc[["Model", "Type", "Severity", "Description", "Status", "Date"]], "nexus_my_incidents", "settings_inc_export")
         else:
             st.info("You haven't reported any incidents yet.")
 

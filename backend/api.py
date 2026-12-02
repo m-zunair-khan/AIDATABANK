@@ -38,7 +38,13 @@ async def lifespan(app: FastAPI):
             FROM model_versions mv
             JOIN model_families mf ON mv.family_id = mf.family_id
             JOIN providers p ON mf.provider_id = p.provider_id
-            LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+            LEFT JOIN pricing_history ph ON ph.pricing_id = (
+                SELECT ph2.pricing_id
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+                ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                LIMIT 1
+            )
         """)
         dsa_manager.build_autocomplete(all_models)
         dsa_manager.build_sorted_index(all_models)

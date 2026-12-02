@@ -340,7 +340,13 @@ def _emulate_procedure_sqlite(proc_name: str, args: Tuple) -> List[List[Dict]]:
             JOIN model_versions mv ON muc.version_id = mv.version_id
             JOIN model_families mf ON mv.family_id = mf.family_id
             JOIN providers p ON mf.provider_id = p.provider_id
-            LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+            LEFT JOIN pricing_history ph ON ph.pricing_id = (
+                SELECT ph2.pricing_id
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+                ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                LIMIT 1
+            )
             WHERE {' AND '.join(conds)}
             ORDER BY muc.suitability_score DESC LIMIT 10
         """

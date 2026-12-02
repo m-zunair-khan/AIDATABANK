@@ -25,7 +25,13 @@ class BackendService:
                 FROM model_versions mv
                 JOIN model_families mf ON mv.family_id = mf.family_id
                 JOIN providers p ON mf.provider_id = p.provider_id
-                LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+                LEFT JOIN pricing_history ph ON ph.pricing_id = (
+                    SELECT ph2.pricing_id
+                    FROM pricing_history ph2
+                    WHERE ph2.version_id = mv.version_id
+                    ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                    LIMIT 1
+                )
             """)
             dsa_manager.build_autocomplete(models)
             dsa_manager.build_sorted_index(models)
@@ -47,7 +53,15 @@ class BackendService:
                     (SELECT COUNT(*) FROM model_versions) AS total_models,
                     (SELECT COUNT(*) FROM model_versions WHERE status = 'active') AS active_models,
                     (SELECT COUNT(DISTINCT provider_id) FROM model_families) AS total_providers,
-                    (SELECT ROUND(AVG(input_price_per_1m_tokens), 2) FROM pricing_history) AS avg_input_price,
+                    (SELECT ROUND(AVG(ph.input_price_per_1m_tokens), 2)
+                     FROM pricing_history ph
+                     WHERE ph.pricing_id = (
+                         SELECT ph2.pricing_id
+                         FROM pricing_history ph2
+                         WHERE ph2.version_id = ph.version_id
+                         ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                         LIMIT 1
+                     )) AS avg_input_price,
                     (SELECT MAX(context_length) FROM model_versions) AS max_context,
                     (SELECT COUNT(*) FROM benchmark_scores) AS total_benchmarks
             """, fetch_one=True)
@@ -86,7 +100,13 @@ class BackendService:
             FROM model_versions mv
             JOIN model_families mf ON mv.family_id = mf.family_id
             JOIN providers p ON mf.provider_id = p.provider_id
-            LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+            LEFT JOIN pricing_history ph ON ph.pricing_id = (
+                SELECT ph2.pricing_id
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+                ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                LIMIT 1
+            )
             WHERE mv.status = 'active'
         """)
 
@@ -105,7 +125,7 @@ class BackendService:
     def get_model_selection_list() -> List[Dict[str, Any]]:
         """Returns minimal active model list (id, name, provider) for dropdown selectors."""
         return db.execute_query("""
-            SELECT version_id, version_name, provider_name
+            SELECT DISTINCT version_id, version_name, provider_name
             FROM v_model_full_details
             WHERE status = 'active'
             ORDER BY version_name
@@ -157,7 +177,13 @@ class BackendService:
             JOIN model_versions mv ON bs.version_id = mv.version_id
             JOIN model_families mf ON mv.family_id = mf.family_id
             JOIN providers p ON mf.provider_id = p.provider_id
-            LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+            LEFT JOIN pricing_history ph ON ph.pricing_id = (
+                SELECT ph2.pricing_id
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+                ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                LIMIT 1
+            )
             WHERE bs.benchmark_id = %s
             ORDER BY bs.score DESC
             LIMIT 25
@@ -174,7 +200,13 @@ class BackendService:
             FROM model_versions mv
             JOIN model_families mf ON mv.family_id = mf.family_id
             JOIN providers p ON mf.provider_id = p.provider_id
-            LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+            LEFT JOIN pricing_history ph ON ph.pricing_id = (
+                SELECT ph2.pricing_id
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+                ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+                LIMIT 1
+            )
             WHERE mv.version_id = %s
         """, (version_id,), fetch_one=True)
 
@@ -190,12 +222,12 @@ class BackendService:
 
     @staticmethod
     def get_model_pricing_history(version_id: int) -> List[Dict[str, Any]]:
-        """Fetches pricing history ledger for a model."""
+        """Fetches pricing history ledger for a model (newest first)."""
         return db.execute_query("""
-            SELECT effective_date, input_price_per_1m_tokens, output_price_per_1m_tokens, currency
+            SELECT pricing_id, effective_date, input_price_per_1m_tokens, output_price_per_1m_tokens, currency
             FROM pricing_history
             WHERE version_id = %s
-            ORDER BY effective_date DESC
+            ORDER BY effective_date DESC, pricing_id DESC
         """, (version_id,))
 
     @staticmethod

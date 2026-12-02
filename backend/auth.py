@@ -462,7 +462,13 @@ def rebuild_dsa_indexes_admin() -> Dict[str, int]:
         FROM model_versions mv
         JOIN model_families mf ON mv.family_id = mf.family_id
         JOIN providers p ON mf.provider_id = p.provider_id
-        LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+        LEFT JOIN pricing_history ph ON ph.pricing_id = (
+            SELECT ph2.pricing_id
+            FROM pricing_history ph2
+            WHERE ph2.version_id = mv.version_id
+            ORDER BY ph2.effective_date DESC, ph2.pricing_id DESC
+            LIMIT 1
+        )
         """
     )
     dsa_manager.cache_clear()
@@ -532,6 +538,39 @@ def add_model_admin(
         )
     rebuild_dsa_indexes_admin()
     return True, f"Model '{vname}' added (version_id={vid})."
+
+
+def add_model_price_snapshot_admin(
+    version_id: int,
+    input_price: float,
+    output_price: float,
+    effective_date: Optional[str] = None,
+) -> Tuple[bool, str]:
+    """Append a new dated pricing snapshot so previous prices stay preserved in pricing_history."""
+    row = db.execute_query(
+        "SELECT version_name FROM model_versions WHERE version_id = %s",
+        (int(version_id),),
+        fetch_one=True,
+    )
+    if not row:
+        return False, "Selected model was not found."
+    eff = (effective_date or "").strip() or datetime.date.today().isoformat()
+    db.execute_query(
+        """
+        INSERT INTO pricing_history (version_id, input_price_per_1m_tokens, output_price_per_1m_tokens, effective_date, currency)
+        VALUES (%s, %s, %s, %s, 'USD')
+        """,
+        (int(version_id), float(input_price), float(output_price), eff),
+        fetch_all=False,
+    )
+    is_free = 1 if (float(input_price) == 0.0 and float(output_price) == 0.0) else 0
+    db.execute_query(
+        "UPDATE model_versions SET is_free = %s, has_free_tier = %s WHERE version_id = %s",
+        (is_free, is_free, int(version_id)),
+        fetch_all=False,
+    )
+    rebuild_dsa_indexes_admin()
+    return True, f"Updated pricing for '{row['version_name']}' effective {eff} (previous price retained in history)."
 
 
 def archive_model_admin(version_id: int) -> None:
