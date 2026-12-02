@@ -46,6 +46,142 @@ st.set_page_config(
 apply_theme()
 
 
+def _push_flash(message: str, icon: str = "✅") -> None:
+    """Persist a toast + success banner across st.rerun()."""
+    st.session_state["_flash_msg"] = (message, icon)
+
+
+if "_flash_msg" in st.session_state and st.session_state["_flash_msg"]:
+    _f_msg, _f_icon = st.session_state.pop("_flash_msg")
+    st.toast(_f_msg, icon=_f_icon)
+    st.success(_f_msg)
+
+
+@st.cache_resource
+def _get_live_search_component():
+    """Register a zero-dependency live keyup search bar (Streamlit components.v2)."""
+    if not (hasattr(st, "components") and hasattr(st.components, "v2")):
+        return None
+    html = """
+    <div class="nexus-live-search-wrap">
+        <span class="nexus-live-search-icon">🔍</span>
+        <input
+            id="nexus-live-search-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Search by name, provider, or architecture (e.g. Claude, DeepSeek, GPT-4, Gemini)..."
+        />
+        <button id="nexus-live-search-clear" type="button" title="Clear search">✕</button>
+    </div>
+    """
+    css = """
+    .nexus-live-search-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        width: 100%;
+        background: #131512;
+        border: 1px solid #2A2E27;
+        border-radius: 8px;
+        padding: 0 10px 0 12px;
+        box-sizing: border-box;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .nexus-live-search-wrap:focus-within {
+        border-color: #C8F169;
+        box-shadow: 0 0 0 1px rgba(200, 241, 105, 0.35);
+    }
+    .nexus-live-search-icon {
+        font-size: 0.9rem;
+        margin-right: 8px;
+        opacity: 0.7;
+        user-select: none;
+    }
+    #nexus-live-search-input {
+        flex: 1;
+        background: transparent;
+        border: none;
+        outline: none;
+        color: #EDEFE9;
+        font-size: 0.92rem;
+        font-family: inherit;
+        padding: 9px 4px;
+        width: 100%;
+    }
+    #nexus-live-search-input::placeholder {
+        color: #6B6E66;
+    }
+    #nexus-live-search-clear {
+        display: none;
+        background: transparent;
+        border: none;
+        color: #8A8E84;
+        cursor: pointer;
+        font-size: 0.85rem;
+        padding: 4px 6px;
+        border-radius: 4px;
+    }
+    #nexus-live-search-clear:hover {
+        color: #EDEFE9;
+        background: #242722;
+    }
+    """
+    js = """
+    export default function(component) {
+        const { data, setStateValue, parentElement } = component;
+        const input = parentElement.querySelector('#nexus-live-search-input');
+        const clearBtn = parentElement.querySelector('#nexus-live-search-clear');
+        if (!input) return;
+
+        const updateClearBtn = () => {
+            if (clearBtn) {
+                clearBtn.style.display = input.value ? 'inline-block' : 'none';
+            }
+        };
+
+        const initVal = (data && typeof data.value === 'string') ? data.value : '';
+        if (input.value !== initVal && document.activeElement !== input) {
+            input.value = initVal;
+        }
+        updateClearBtn();
+
+        let timer = null;
+        input.oninput = () => {
+            updateClearBtn();
+            if (timer) clearTimeout(timer);
+            const val = input.value;
+            timer = setTimeout(() => {
+                setStateValue('query', val);
+            }, 150);
+        };
+        input.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (timer) clearTimeout(timer);
+                setStateValue('query', input.value);
+            }
+        };
+        if (clearBtn) {
+            clearBtn.onclick = () => {
+                if (timer) clearTimeout(timer);
+                input.value = '';
+                updateClearBtn();
+                setStateValue('query', '');
+                input.focus();
+            };
+        }
+    }
+    """
+    return st.components.v2.component(
+        "nexus_live_search",
+        html=html,
+        css=css,
+        js=js,
+        isolate_styles=True,
+    )
+
+
 # ==============================================================================
 # SHARED SESSION STATE INITIALIZATION (Fixed Keys)
 # ==============================================================================
@@ -75,6 +211,9 @@ if "matcher_results" not in st.session_state:
 
 if "search_counter" not in st.session_state:
     st.session_state.search_counter = 0
+
+if "form_reset_nonce" not in st.session_state:
+    st.session_state.form_reset_nonce = 0
 
 if "filter_counter" not in st.session_state:
     st.session_state.filter_counter = 0
@@ -203,7 +342,15 @@ def render_header(page_key: str, page_title: str, page_desc: str, help_title: st
                 key=f"curr_sel_{page_key}"
             )
             if selected_curr != st.session_state.currency:
+                old_info = data.get_currency_info(st.session_state.currency)
+                new_info = data.get_currency_info(selected_curr)
+                old_rate = old_info.get("rate") or 1.0
+                new_rate = new_info.get("rate") or 1.0
+                cur_b = float(st.session_state.active_filters.get("max_budget") or 0)
+                if cur_b > 0:
+                    st.session_state.active_filters["max_budget"] = float(round((cur_b / old_rate) * new_rate, 2))
                 st.session_state.currency = selected_curr
+                st.session_state.filter_counter += 1
                 st.rerun()
             c_meta = data.get_currency_info(st.session_state.currency)
             if c_meta["code"] != "USD":
@@ -301,21 +448,33 @@ def page_directory():
 
     provider_options, country_options, _ = data.get_filter_options()
 
-    # Search Bar (Trie DSA & Substring Matching)
+    # Search Bar (Live Keystroke Search + Trie DSA & Substring Matching)
     s_col1, s_col2 = st.columns([5, 1.2])
     with s_col1:
         current_q = st.session_state.active_filters.get("q", "")
-        q_val = st.text_input(
-            "Search Catalog",
-            value=current_q,
-            placeholder="Search by name, provider, or architecture (e.g. Claude 3.5, GPT-4, Llama 3, Gemini, Command)...",
-            label_visibility="collapsed",
-            help="Instant search matching across model name, laboratory, and model family.",
-            key=f"dir_search_box_{st.session_state.filter_counter}"
-        )
-        if q_val != current_q:
-            st.session_state.active_filters["q"] = q_val
-            st.rerun()
+        _live_comp = _get_live_search_component()
+        if _live_comp is not None:
+            _search_res = _live_comp(
+                data={"value": current_q},
+                key=f"dir_live_search_{st.session_state.search_counter}",
+                on_query_change=lambda: None,
+            )
+            if _search_res is not None and "query" in _search_res and _search_res["query"] is not None:
+                q_val = str(_search_res["query"])
+                if q_val != current_q:
+                    st.session_state.active_filters["q"] = q_val
+        else:
+            q_val = st.text_input(
+                "Search Catalog",
+                value=current_q,
+                placeholder="Search by name, provider, or architecture (e.g. Claude, DeepSeek, GPT-4, Gemini)...",
+                label_visibility="collapsed",
+                help="Instant search matching across model name, laboratory, and model family.",
+                key=f"dir_search_box_{st.session_state.filter_counter}"
+            )
+            if q_val != current_q:
+                st.session_state.active_filters["q"] = q_val
+                st.rerun()
 
     with s_col2:
         has_active_filters = (
@@ -603,8 +762,8 @@ def page_directory():
             th_model_html = _th_hdr("Model", "Model Name: A to Z", "Model Name: Z to A")
             th_lab_html = _th_hdr("Lab", "AI Lab: A to Z", "AI Lab: Z to A")
             th_ctx_html = _th_hdr("Context", "Context: Low to High", "Context: High to Low", is_num=True)
-            th_in_html = _th_hdr("Input / 1M", "Cost: Low to High", "Cost: High to Low", is_num=True)
-            th_out_html = _th_hdr("Output / 1M", "Output: Low to High", "Output: High to Low", is_num=True)
+            th_in_html = _th_hdr(f"Input / 1M ({sym})", "Cost: Low to High", "Cost: High to Low", is_num=True)
+            th_out_html = _th_hdr(f"Output / 1M ({sym})", "Output: Low to High", "Output: High to Low", is_num=True)
             th_rate_html = _th_hdr("Rating", "Rating: Low to High", "Rating: High to Low", is_num=True)
 
             # High-polish HTML SaaS table
@@ -752,7 +911,7 @@ def page_directory():
                         </div>
                         <div style="text-align: right;">
                             <div style="font-family: var(--font-mono); font-weight: 700; color: #C8F169; font-size: 0.96rem;">{in_p}</div>
-                            <div style="font-size: 0.70rem; color: #6B6E66; font-family: var(--font-mono);">In / 1M</div>
+                            <div style="font-size: 0.70rem; color: #6B6E66; font-family: var(--font-mono);">In / 1M ({curr_info['code']})</div>
                         </div>
                     </div>
                     <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: #A3A89C; border-top: 1px solid #1C1F1A; border-bottom: 1px solid #1C1F1A; padding: 6px 0; margin-bottom: 8px;">
@@ -1279,7 +1438,7 @@ def page_leaderboard():
                 <th>Model</th>
                 <th>Lab</th>
                 <th class="num">Avg</th>
-                <th class="num">Input/1M</th>
+                <th class="num">Input/1M ({sym})</th>
                 <th class="num">★ Rtg</th>
                 {th_suites}
             </tr>"""
@@ -1440,22 +1599,18 @@ print(response.json())"""
             st.code(snippet, language="python")
 
     with tab_pricing:
-        st.markdown(f"#### Pricing Ledger ({curr_info['name']})")
+        st.markdown(f"#### Pricing Ledger ({curr_info['name']} · {curr_info['code']})")
         if model_detail["pricing_history"]:
             ph_rows_html = ""
             for r in model_detail["pricing_history"]:
                 eff_date = str(r.get("Effective Date", ""))[:10]
                 in_p = float(r.get("Input / 1M", 0))
                 out_p = float(r.get("Output / 1M", 0))
-                in_usd = float(r.get("Input (USD Base)", 0))
-                out_usd = float(r.get("Output (USD Base)", 0))
                 ph_rows_html += f"""
                 <tr>
                     <td style="color: #A3A89C; font-family: var(--font-mono);">{eff_date}</td>
                     <td class="num" style="color: #C8F169; font-weight: 600;">{sym}{in_p:.4f}</td>
                     <td class="num">{sym}{out_p:.4f}</td>
-                    <td class="num" style="color: #A3A89C;">${in_usd:.4f}</td>
-                    <td class="num" style="color: #A3A89C;">${out_usd:.4f}</td>
                 </tr>
                 """
             render_html(f"""
@@ -1464,10 +1619,8 @@ print(response.json())"""
                     <thead>
                         <tr>
                             <th>Effective Date</th>
-                            <th class="num">Input / 1M ({sym})</th>
-                            <th class="num">Output / 1M ({sym})</th>
-                            <th class="num">Input Base ($ USD)</th>
-                            <th class="num">Output Base ($ USD)</th>
+                            <th class="num">Input / 1M ({curr_info['code']} {sym})</th>
+                            <th class="num">Output / 1M ({curr_info['code']} {sym})</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1586,7 +1739,8 @@ print(response.json())"""
             if not is_logged_in():
                 render_guest_gate("submit a developer review", f"prof_rev_{target_vid}")
             else:
-                with st.form(f"review_form_{target_vid}"):
+                _f_nonce = st.session_state.form_reset_nonce
+                with st.form(f"review_form_{target_vid}_{_f_nonce}", clear_on_submit=False):
                     rf1, rf2 = st.columns(2)
                     with rf1:
                         r_name = st.text_input("Reviewer Name / Organization:", value=st.session_state.auth_user)
@@ -1596,9 +1750,10 @@ print(response.json())"""
                         r_body = st.text_area("Review Observations:")
                     sub_btn = st.form_submit_button("Publish Developer Review", type="primary")
                     if sub_btn:
-                        if r_title and r_body:
-                            data.submit_review(target_vid, r_name, r_stars, r_title, r_body)
-                            st.success("Review submitted for moderation.")
+                        if r_title.strip() and r_body.strip():
+                            data.submit_review(target_vid, r_name, r_stars, r_title.strip(), r_body.strip())
+                            _push_flash("Developer review submitted successfully!", icon="✅")
+                            st.session_state.form_reset_nonce += 1
                             st.rerun()
                         else:
                             st.warning("Please provide both a title and review observations.")
@@ -1656,7 +1811,8 @@ print(response.json())"""
             if not is_logged_in():
                 render_guest_gate("log an incident report", f"prof_inc_{target_vid}")
             else:
-                with st.form(f"incident_form_{target_vid}"):
+                _f_nonce = st.session_state.form_reset_nonce
+                with st.form(f"incident_form_{target_vid}_{_f_nonce}", clear_on_submit=False):
                     bf1, bf2 = st.columns(2)
                     with bf1:
                         err_t = st.selectbox("Failure Mode:", ["hallucination", "refusal", "timeout", "formatting", "incorrect"])
@@ -1665,9 +1821,10 @@ print(response.json())"""
                         err_d = st.text_area("Incident Description:", placeholder="Detail unexpected refusal or incorrect output...")
                     inc_btn = st.form_submit_button("Log Incident Report", type="primary")
                     if inc_btn:
-                        if err_d:
-                            data.log_incident(target_vid, st.session_state.auth_user, err_t, err_s, err_d)
-                            st.success("Incident registered.")
+                        if err_d.strip():
+                            data.log_incident(target_vid, st.session_state.auth_user, err_t, err_s, err_d.strip())
+                            _push_flash("Incident report logged successfully!", icon="✅")
+                            st.session_state.form_reset_nonce += 1
                             st.rerun()
                         else:
                             st.warning("Please provide incident details.")
@@ -1695,7 +1852,12 @@ def page_matcher():
     with r2:
         max_b_slider = float(round(20.0 * curr_info["rate"], 1))
         def_b_slider = float(round(5.0 * curr_info["rate"], 1))
-        budget_cap = st.slider(f"Max Budget ({curr_info['symbol']}/1M)", 0.0, max_b_slider, def_b_slider, 0.5, key="matcher_budget_slider")
+        step_b = 0.5 if curr_info["rate"] <= 2.0 else round(0.5 * curr_info["rate"], 1)
+        budget_cap = st.slider(
+            f"Max Budget ({curr_info['symbol']}/1M)",
+            0.0, max_b_slider, def_b_slider, step_b,
+            key=f"matcher_budget_slider_{curr_info['code']}"
+        )
     with r3:
         context_req = st.selectbox(
             "Min Context:",
@@ -1708,13 +1870,17 @@ def page_matcher():
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
         run_match = st.button("Calculate Optimal", key="matcher_run_btn", type="primary", use_container_width=True)
 
-    if run_match:
+    if run_match or (
+        st.session_state.matcher_results is not None
+        and st.session_state.get("matcher_currency") != st.session_state.currency
+    ):
         st.session_state.matcher_results = data.get_recommendations(
             use_case=task_needed,
             budget_cap=budget_cap,
             min_context=context_req,
             currency=st.session_state.currency
         )
+        st.session_state.matcher_currency = st.session_state.currency
 
     # Render persisted matcher results
     if st.session_state.matcher_results is not None:
@@ -1917,35 +2083,38 @@ def page_reviews():
         else:
             models_list = data.get_model_selection_list()
             m_dict = {m["version_name"]: m["version_id"] for m in models_list}
+            _f_nonce = st.session_state.form_reset_nonce
             s1, s2 = st.columns(2)
             with s1:
                 st.markdown("#### Submit Developer Review")
-                with st.form("global_review_form"):
-                    target_m = st.selectbox("Target Model:", list(m_dict.keys()), key="global_sub_rev_m")
+                with st.form(f"global_review_form_{_f_nonce}", clear_on_submit=False):
+                    target_m = st.selectbox("Target Model:", list(m_dict.keys()), key=f"global_sub_rev_m_{_f_nonce}")
                     rev_user = st.text_input("Reviewer Name:", value=st.session_state.auth_user)
                     rev_score = st.slider("Rating (1-5):", 1, 5, 5)
                     rev_head = st.text_input("Title:", placeholder="e.g. Robust throughput and low latency")
                     rev_det = st.text_area("Details:")
                     pub_btn = st.form_submit_button("Publish Review", type="primary")
                     if pub_btn:
-                        if rev_head and rev_det:
-                            data.submit_review(m_dict[target_m], rev_user, rev_score, rev_head, rev_det)
-                            st.success("Review submitted for moderation.")
+                        if rev_head.strip() and rev_det.strip():
+                            data.submit_review(m_dict[target_m], rev_user, rev_score, rev_head.strip(), rev_det.strip())
+                            _push_flash("Review submitted successfully!", icon="✅")
+                            st.session_state.form_reset_nonce += 1
                             st.rerun()
                         else:
                             st.warning("Please provide title and details.")
             with s2:
                 st.markdown("#### Report Production Incident")
-                with st.form("global_incident_form"):
-                    err_m = st.selectbox("Affected Model:", list(m_dict.keys()), key="global_bug_m")
+                with st.form(f"global_incident_form_{_f_nonce}", clear_on_submit=False):
+                    err_m = st.selectbox("Affected Model:", list(m_dict.keys()), key=f"global_bug_m_{_f_nonce}")
                     err_tp = st.selectbox("Failure Mode:", ["hallucination", "refusal", "timeout", "formatting", "incorrect"])
                     err_sv = st.selectbox("Severity Level:", ["low", "medium", "high", "critical"])
                     err_dsc = st.text_area("Incident Summary:", placeholder="Describe the failure...")
                     log_btn = st.form_submit_button("Log Incident", type="primary")
                     if log_btn:
-                        if err_dsc:
-                            data.log_incident(m_dict[err_m], st.session_state.auth_user, err_tp, err_sv, err_dsc)
-                            st.success("Incident logged.")
+                        if err_dsc.strip():
+                            data.log_incident(m_dict[err_m], st.session_state.auth_user, err_tp, err_sv, err_dsc.strip())
+                            _push_flash("Incident report logged successfully!", icon="✅")
+                            st.session_state.form_reset_nonce += 1
                             st.rerun()
                         else:
                             st.warning("Please provide description.")
@@ -1963,17 +2132,6 @@ def page_analytics():
         help_desc="Configure custom analytical reports, review automated KPI telemetry, inspect visual charts, and export executive summaries."
     )
     render_recent_history_sidebar()
-
-    # 17-Table Schema Storage Distribution (Expander)
-    with st.expander("Relational Database Storage Distribution (17 Tables)", expanded=False):
-        counts_map = data.get_schema_counts()
-        df_counts = pd.DataFrame(list(counts_map.items()), columns=["Table", "Rows"])
-        dist_chart = alt.Chart(df_counts).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3).encode(
-            x=alt.X('Rows:Q', title='Record Count'),
-            y=alt.Y('Table:N', sort='-x', title=None, axis=alt.Axis(labelColor='#CCCFC7')),
-            color=alt.value('#C8F169')
-        ).properties(height=340)
-        st.altair_chart(apply_altair_dark_theme(dist_chart), use_container_width=True)
 
     # --------------------------------------------------------------------------
     # REPORT BUILDER BAR
@@ -2125,66 +2283,14 @@ def page_analytics():
 
                 with st.expander(f"🔍 See which models are in each {group_col.lower()}", expanded=False):
                     if group_labels:
-                        # Build lookup from raw_models in data layer
-                        all_raw_named = data.get_models(filters={"q": "", "providers": an_labs, "capabilities": [], "max_budget": 9999, "min_ctx": 0, "sort_by": "Model Name"}, currency=st.session_state.currency)
-                        # Also fetch raw data for backend fields
-                        try:
-                            from services import BackendService as _BS
-                            all_raw = _BS.get_all_models_for_catalog() or []
-                        except Exception:
-                            all_raw = []
-                        if an_labs:
-                            all_raw = [m for m in all_raw if m.get("provider_name") in an_labs]
+                        tier_models_map = data.get_analytics_tier_models(
+                            sel_report,
+                            labs=an_labs,
+                            currency=st.session_state.currency,
+                        )
 
                         for grp in group_labels:
-                            # Filter models per group
-                            if sel_report == "Context Window Distribution":
-                                tier_ranges = {
-                                    "Standard (<=32k)": (0, 32000),
-                                    "Expanded (33k - 128k)": (32001, 128000),
-                                    "High Capacity (129k - 256k)": (128001, 256000),
-                                    "Mega Context (257k - 1M)": (256001, 1000000),
-                                    "Ultra Context (1M+)": (1000001, 999999999),
-                                }
-                                lo, hi = tier_ranges.get(grp, (0, 0))
-                                tier_models = [m for m in all_raw if lo <= int(m.get("context_length") or 0) <= hi]
-                            elif sel_report == "Lab Market Share":
-                                tier_models = [m for m in all_raw if m.get("provider_name") == grp]
-                            elif sel_report == "Price Tier Breakdown":
-                                price_ranges = {
-                                    "Free ($0)": (0, 0),
-                                    "Budget (<$1/1M)": (0.0001, 0.9999),
-                                    "Mid-Tier ($1-$5/1M)": (1.0, 5.0),
-                                    "Flagship (>$5/1M)": (5.0001, 999999),
-                                }
-                                p_lo, p_hi = price_ranges.get(grp, (0, 999999))
-                                tier_models = [m for m in all_raw if p_lo <= float(m.get("input_price_per_1m_tokens") or 0) <= p_hi]
-                            elif sel_report == "Capability Coverage":
-                                cap_map = {
-                                    "Tool Calling / Agentic": lambda m: bool(m.get("supports_tool_use")),
-                                    "Step Reasoning (CoT)": lambda m: bool(m.get("supports_reasoning")),
-                                    "Vision / Multimodal": lambda m: "image" in (m.get("input_modalities") or "").lower(),
-                                    "Free / Open Tier": lambda m: bool(m.get("is_free")) or float(m.get("input_price_per_1m_tokens") or 0) == 0,
-                                }
-                                fn = cap_map.get(grp)
-                                tier_models = [m for m in all_raw if fn and fn(m)] if fn else []
-                            elif sel_report == "Rating Distribution":
-                                rating_ranges = {
-                                    "⭐⭐⭐⭐⭐ 4.5-5.0": (4.5, 5.0),
-                                    "⭐⭐⭐⭐ 3.5-4.5": (3.5, 4.499),
-                                    "⭐⭐⭐ 2.5-3.5": (2.5, 3.499),
-                                    "⭐⭐ 1.5-2.5": (1.5, 2.499),
-                                    "⭐ 0-1.5": (0, 1.499),
-                                    "Unrated": (0, 0),
-                                }
-                                r_lo, r_hi = rating_ranges.get(grp, (0, 5))
-                                if grp == "Unrated":
-                                    tier_models = [m for m in all_raw if not (m.get("avg_rating") and float(m.get("avg_rating") or 0) > 0)]
-                                else:
-                                    tier_models = [m for m in all_raw if r_lo <= float(m.get("avg_rating") or 0) <= r_hi]
-                            else:
-                                tier_models = []
-
+                            tier_models = tier_models_map.get(grp, [])
                             if not tier_models:
                                 continue
 
@@ -2433,9 +2539,11 @@ def page_admin():
         c_add, c_del = st.columns(2)
         with c_add:
             st.markdown("#### Register New Model Version")
+            st.caption("Prices are stored in USD base and automatically converted to every user currency.")
             fams = auth.get_families_admin()
             fam_map = {f"{f['provider_name']} — {f['family_name']}": f["family_id"] for f in fams}
-            with st.form("adm_add_model_form"):
+            _adm_nonce = st.session_state.form_reset_nonce
+            with st.form(f"adm_add_model_form_{_adm_nonce}", clear_on_submit=False):
                 sel_fam = st.selectbox("Provider / Family:", list(fam_map.keys()))
                 m_name = st.text_input("Version Name:", placeholder="e.g. Claude Sonnet 4.6")
                 m_ext = st.text_input("External ID:", placeholder="e.g. anthropic/claude-sonnet-4.6-custom")
@@ -2443,9 +2551,9 @@ def page_admin():
                 m_out = st.number_input("Max Output Tokens:", min_value=256, value=8192, step=1024)
                 p1, p2 = st.columns(2)
                 with p1:
-                    m_in_p = st.number_input("Input $/1M:", min_value=0.0, value=1.0, step=0.1)
+                    m_in_p = st.number_input("Input ($ USD Base / 1M):", min_value=0.0, value=1.0, step=0.1)
                 with p2:
-                    m_out_p = st.number_input("Output $/1M:", min_value=0.0, value=3.0, step=0.1)
+                    m_out_p = st.number_input("Output ($ USD Base / 1M):", min_value=0.0, value=3.0, step=0.1)
                 f1, f2 = st.columns(2)
                 with f1:
                     m_tool = st.checkbox("Supports Tool Use", value=True)
@@ -2458,7 +2566,8 @@ def page_admin():
                         float(m_in_p), float(m_out_p), m_tool, m_reas, m_desc
                     )
                     if ok:
-                        st.success(msg)
+                        _push_flash(msg, icon="✅")
+                        st.session_state.form_reset_nonce += 1
                         st.rerun()
                     else:
                         st.error(msg)

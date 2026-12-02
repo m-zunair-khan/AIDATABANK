@@ -59,10 +59,19 @@ class DSAManager:
 
     def autocomplete(self, prefix: str, limit: int = 10) -> List[Dict[str, Any]]:
         """Return model suggestions for a prefix using the Trie (Prefix Tree) DSA."""
-        results = self.autocomplete_trie.starts_with(prefix.lower())
+        p_low = prefix.lower()
+        results = self.autocomplete_trie.starts_with(p_low)
+        # Prioritize models whose version_name starts directly with the prefix
+        prioritized = sorted(
+            results,
+            key=lambda item: (
+                0 if (item[1] and (item[1].get("version_name") or "").lower().startswith(p_low)) else 1,
+                (item[1].get("version_name") or item[0]).lower() if item[1] else item[0].lower(),
+            ),
+        )
         suggestions = []
         seen_names = set()
-        for word, data in results:
+        for word, data in prioritized:
             if data and data.get("version_name") and data.get("version_name") not in seen_names:
                 seen_names.add(data.get("version_name"))
                 suggestions.append({

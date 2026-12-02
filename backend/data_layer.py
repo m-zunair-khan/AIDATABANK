@@ -192,16 +192,19 @@ def get_models(
             if not (direct_match or token_match):
                 continue
 
-            # Prefix matches ranked first (priority 0), then contains (priority 1-3)
-            words = norm_haystack.split()
-            if v_name.startswith(q) or any(w.startswith(norm_q) for w in words):
+            # Rank direct version_name prefix matches first (e.g. 'd' -> DeepSeek, DBRX)
+            norm_v_name = v_name.replace("-", " ").replace(".", " ").replace("_", " ").replace("/", " ")
+            v_words = norm_v_name.split()
+            if v_name.startswith(q) or norm_v_name.startswith(norm_q):
                 search_rank = 0
-            elif p_name.startswith(q):
+            elif any(w.startswith(norm_q) for w in v_words):
                 search_rank = 1
-            elif q in v_name:
+            elif p_name.startswith(q) or f_name.startswith(q):
                 search_rank = 2
-            else:
+            elif q in v_name or norm_q in norm_v_name:
                 search_rank = 3
+            else:
+                search_rank = 4
             m["_search_rank"] = search_rank
         else:
             m["_search_rank"] = 0
@@ -264,8 +267,8 @@ def get_models(
     algo = algorithm if algorithm in ("merge", "quick") else "merge"
     sorted_models = dsa_manager.sort_models(filtered, sort_by=field, order=direction, algorithm=algo)
 
-    # If query is active and sort is default or by name, prioritize search prefix matches
-    if q and sort in ("Cost: Low to High", "Model Name"):
+    # If query is active, prioritize prefix matches first while preserving sort ties
+    if q:
         sorted_models.sort(key=lambda x: x.get("_search_rank", 0))
 
     # Format into normalized rows with raw numeric types
@@ -321,6 +324,11 @@ def autocomplete_suggestions(prefix: str, limit: int = 5) -> List[Dict[str, Any]
     """Retrieves fast Trie prefix autocomplete suggestions."""
     if not prefix or not prefix.strip():
         return []
+    if len(dsa_manager.autocomplete_trie) == 0:
+        models = BackendService.get_all_models_for_catalog()
+        if models:
+            dsa_manager.build_autocomplete(models)
+            dsa_manager.build_sorted_index(models)
     return dsa_manager.autocomplete(prefix.strip(), limit=limit)
 
 
@@ -806,6 +814,7 @@ def submit_review(version_id: int, reviewer_name: str, rating: int, title: str, 
     """Submits a user review to the database and moderation queue."""
     success = BackendService.submit_user_review(version_id, reviewer_name, rating, title, review_text)
     if success:
+        dsa_manager.cache_clear()
         dsa_manager.submit_review_for_moderation({
             "version_id": version_id,
             "reviewer_name": reviewer_name,
@@ -817,7 +826,10 @@ def submit_review(version_id: int, reviewer_name: str, rating: int, title: str, 
 
 def log_incident(version_id: int, reporter_name: str, error_type: str, severity: str, description: str) -> bool:
     """Logs an incident or failure report."""
-    return BackendService.log_incident_report(version_id, reporter_name, error_type, severity, description)
+    success = BackendService.log_incident_report(version_id, reporter_name, error_type, severity, description)
+    if success:
+        dsa_manager.cache_clear()
+    return success
 
 
 # -----------------------------------------------------------------------------
@@ -1241,31 +1253,40 @@ def get_analytics(
         ]
         chart_meta = {"type": "bar", "x": "Coverage (%)", "y": "Capability", "title": "Capability Market Penetration"}
 
-    # 6. Price Tier Breakdown
+    # 6. Price Tier Breakdown (labels converted to active currency)
     elif report_type == "Price Tier Breakdown":
-        tiers = {"Free ($0)": 0, "Budget (<$1/1M)": 0, "Mid-Tier ($1-$5/1M)": 0, "Flagship (>$5/1M)": 0}
+        t1_val = round(1.0 * rate, 2) if rate < 10 else round(1.0 * rate)
+        t5_val = round(5.0 * rate, 2) if rate < 10 else round(5.0 * rate)
+        t1_lbl = f"{sym}{t1_val:g}"
+        t5_lbl = f"{sym}{t5_val:g}"
+        free_lbl = f"Free ({sym}0)"
+        budget_lbl = f"Budget (<{t1_lbl}/1M)"
+        mid_lbl = f"Mid-Tier ({t1_lbl}–{t5_lbl}/1M)"
+        flag_lbl = f"Flagship (>{t5_lbl}/1M)"
+
+        tiers = {free_lbl: 0, budget_lbl: 0, mid_lbl: 0, flag_lbl: 0}
         for m in raw_models:
             p = float(m.get("input_price_per_1m_tokens") or 0.0)
             if p == 0:
-                tiers["Free ($0)"] += 1
+                tiers[free_lbl] += 1
             elif p < 1.0:
-                tiers["Budget (<$1/1M)"] += 1
+                tiers[budget_lbl] += 1
             elif p <= 5.0:
-                tiers["Mid-Tier ($1-$5/1M)"] += 1
+                tiers[mid_lbl] += 1
             else:
-                tiers["Flagship (>$5/1M)"] += 1
+                tiers[flag_lbl] += 1
 
         n = max(len(raw_models), 1)
         for t_name, count in tiers.items():
             rows.append({"Price Tier": t_name, "Model Count": count, "Share (%)": round(count/n*100, 1)})
 
         kpis = [
-            {"label": "Budget (<$1/1M)", "val": f"{round(tiers['Budget (<$1/1M)']/n*100, 1)}%", "desc": "High-volume commodity models"},
-            {"label": "Flagship (>$5)", "val": str(tiers["Flagship (>$5/1M)"]), "desc": "Frontier enterprise tier"},
-            {"label": "Mid-Tier ($1-$5)", "val": str(tiers["Mid-Tier ($1-$5/1M)"]), "desc": "Balanced cost-intelligence ratio"},
-            {"label": "Free Tier Models", "val": str(tiers["Free ($0)"]), "desc": "Zero token fee models"},
+            {"label": budget_lbl, "val": f"{round(tiers[budget_lbl]/n*100, 1)}%", "desc": "High-volume commodity models"},
+            {"label": f"Flagship (>{t5_lbl})", "val": str(tiers[flag_lbl]), "desc": "Frontier enterprise tier"},
+            {"label": f"Mid-Tier ({t1_lbl}–{t5_lbl})", "val": str(tiers[mid_lbl]), "desc": "Balanced cost-intelligence ratio"},
+            {"label": "Free Tier Models", "val": str(tiers[free_lbl]), "desc": "Zero token fee models"},
         ]
-        chart_meta = {"type": "bar", "x": "Model Count", "y": "Price Tier", "title": "Catalog Distribution by Price Tier"}
+        chart_meta = {"type": "bar", "x": "Model Count", "y": "Price Tier", "title": f"Catalog Distribution by Price Tier ({curr_info['code']})"}
 
     # 7. Rating Distribution
     elif report_type == "Rating Distribution":
@@ -1381,6 +1402,91 @@ def get_analytics(
         chart_meta = {"type": "bar", "x": "Models", "y": "Country / Region", "title": "Models by Host Jurisdiction"}
 
     return rows, kpis, chart_meta
+
+
+def get_analytics_tier_models(
+    report_type: str,
+    labs: Optional[List[str]] = None,
+    currency: str = "USD ($)"
+) -> Dict[str, List[Dict[str, Any]]]:
+    """Return models grouped by the exact tier/bucket labels used in get_analytics()."""
+    raw_models = BackendService.get_all_models_for_catalog() or []
+    if labs:
+        raw_models = [m for m in raw_models if m.get("provider_name") in labs]
+
+    curr_info = get_currency_info(currency)
+    rate = curr_info["rate"]
+    sym = curr_info["symbol"]
+    grouped: Dict[str, List[Dict[str, Any]]] = {}
+
+    if report_type == "Context Window Distribution":
+        for m in raw_models:
+            ctx = int(m.get("context_length") or 0)
+            if ctx <= 32000:
+                grp = "Standard (<=32k)"
+            elif ctx <= 128000:
+                grp = "Expanded (33k - 128k)"
+            elif ctx <= 256000:
+                grp = "High Capacity (129k - 256k)"
+            elif ctx <= 1000000:
+                grp = "Mega Context (257k - 1M)"
+            else:
+                grp = "Ultra Context (1M+)"
+            grouped.setdefault(grp, []).append(m)
+
+    elif report_type == "Lab Market Share":
+        for m in raw_models:
+            grouped.setdefault(m.get("provider_name") or "Unknown", []).append(m)
+
+    elif report_type == "Price Tier Breakdown":
+        t1_val = round(1.0 * rate, 2) if rate < 10 else round(1.0 * rate)
+        t5_val = round(5.0 * rate, 2) if rate < 10 else round(5.0 * rate)
+        t1_lbl = f"{sym}{t1_val:g}"
+        t5_lbl = f"{sym}{t5_val:g}"
+        free_lbl = f"Free ({sym}0)"
+        budget_lbl = f"Budget (<{t1_lbl}/1M)"
+        mid_lbl = f"Mid-Tier ({t1_lbl}–{t5_lbl}/1M)"
+        flag_lbl = f"Flagship (>{t5_lbl}/1M)"
+        for m in raw_models:
+            p = float(m.get("input_price_per_1m_tokens") or 0.0)
+            if p == 0:
+                grp = free_lbl
+            elif p < 1.0:
+                grp = budget_lbl
+            elif p <= 5.0:
+                grp = mid_lbl
+            else:
+                grp = flag_lbl
+            grouped.setdefault(grp, []).append(m)
+
+    elif report_type == "Capability Coverage":
+        cap_checks = {
+            "Tool Calling / Agentic": lambda m: bool(m.get("supports_tool_use")),
+            "Step Reasoning (CoT)": lambda m: bool(m.get("supports_reasoning")),
+            "Vision / Multimodal": lambda m: "image" in (m.get("input_modalities") or "").lower(),
+            "Free / Open Tier": lambda m: bool(m.get("is_free")) or float(m.get("input_price_per_1m_tokens") or 0) == 0,
+        }
+        for label, fn in cap_checks.items():
+            grouped[label] = [m for m in raw_models if fn(m)]
+
+    elif report_type == "Rating Distribution":
+        for m in raw_models:
+            r = m.get("avg_rating")
+            if r is None or float(r) == 0.0:
+                grp = "Unrated"
+            else:
+                rf = float(r)
+                if rf >= 4.5:
+                    grp = "★ 4.5 – 5.0 (Exceptional)"
+                elif rf >= 4.0:
+                    grp = "★ 4.0 – 4.4 (Strong)"
+                elif rf >= 3.5:
+                    grp = "★ 3.5 – 3.9 (Moderate)"
+                else:
+                    grp = "★ < 3.5 (Developing)"
+            grouped.setdefault(grp, []).append(m)
+
+    return grouped
 
 
 def calculate_model_costs(
