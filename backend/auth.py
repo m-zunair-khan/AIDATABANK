@@ -647,16 +647,29 @@ def get_search_analytics_admin() -> Dict[str, Any]:
         daily_volume = []
 
     try:
-        filter_usage = db.execute_query(
-            """
-            SELECT filters_applied, COUNT(*) AS uses
-            FROM search_logs
-            WHERE filters_applied IS NOT NULL AND filters_applied != 'null' AND filters_applied != '{}'
-            GROUP BY filters_applied
-            ORDER BY uses DESC
-            LIMIT 10
-            """
-        )
+        if db.is_mysql():
+            filter_usage = db.execute_query(
+                """
+                SELECT CAST(filters_applied AS CHAR(500)) AS filters_applied, COUNT(*) AS uses
+                FROM search_logs
+                WHERE filters_applied IS NOT NULL
+                  AND CAST(filters_applied AS CHAR(500)) NOT IN ('null', '{}', '')
+                GROUP BY CAST(filters_applied AS CHAR(500))
+                ORDER BY uses DESC
+                LIMIT 10
+                """
+            )
+        else:
+            filter_usage = db.execute_query(
+                """
+                SELECT filters_applied, COUNT(*) AS uses
+                FROM search_logs
+                WHERE filters_applied IS NOT NULL AND filters_applied != 'null' AND filters_applied != '{}' AND TRIM(filters_applied) != ''
+                GROUP BY filters_applied
+                ORDER BY uses DESC
+                LIMIT 10
+                """
+            )
     except Exception:
         filter_usage = []
 

@@ -832,6 +832,39 @@ def log_incident(version_id: int, reporter_name: str, error_type: str, severity:
     return success
 
 
+def log_search_activity(session_id: str, filters: Dict[str, Any], results_count: int) -> None:
+    """Record meaningful search/filter activity into search_logs for Admin analytics."""
+    import json
+    q_txt = (filters.get("q") or "").strip()
+    compact_filters: Dict[str, Any] = {}
+    if filters.get("providers"):
+        compact_filters["labs"] = list(filters["providers"])
+    if filters.get("capabilities"):
+        compact_filters["capabilities"] = list(filters["capabilities"])
+    if float(filters.get("max_budget") or 0) > 0:
+        compact_filters["max_budget"] = round(float(filters["max_budget"]), 2)
+    if int(filters.get("min_ctx") or 0) > 0:
+        compact_filters["min_ctx"] = int(filters["min_ctx"])
+
+    if not q_txt and not compact_filters:
+        return
+    filters_json = json.dumps(compact_filters, sort_keys=True) if compact_filters else None
+    BackendService.log_search_event(session_id, q_txt, filters_json, results_count)
+
+
+def log_comparison_activity(
+    session_id: str,
+    model_ids: List[int],
+    winner_id: Optional[int] = None,
+    criteria: str = "head-to-head",
+) -> None:
+    """Record model pair comparison into comparison_logs for Admin analytics."""
+    if not model_ids or len(model_ids) < 2:
+        return
+    v1, v2 = sorted([int(model_ids[0]), int(model_ids[1])])
+    BackendService.log_comparison_event(session_id, v1, v2, winner_id, criteria)
+
+
 # -----------------------------------------------------------------------------
 # 7. ENTERPRISE ANALYTICS: get_analytics_report & get_schema_counts
 # -----------------------------------------------------------------------------

@@ -654,6 +654,18 @@ def page_directory():
         algorithm=st.session_state.get("dsa_sort_algorithm", "merge")
     )
 
+    # Log search / filter snapshot once per distinct active state
+    _log_sig = (
+        st.session_state.active_filters.get("q", "").strip(),
+        tuple(st.session_state.active_filters.get("providers") or []),
+        tuple(st.session_state.active_filters.get("capabilities") or []),
+        float(st.session_state.active_filters.get("max_budget") or 0),
+        int(st.session_state.active_filters.get("min_ctx") or 0),
+    )
+    if _log_sig != st.session_state.get("_last_logged_search") and (_log_sig[0] or _log_sig[1] or _log_sig[2] or _log_sig[3] > 0 or _log_sig[4] > 0):
+        st.session_state["_last_logged_search"] = _log_sig
+        data.log_search_activity(st.session_state.session_id, st.session_state.active_filters, len(catalog_models))
+
     total_models = data.get_kpis(st.session_state.currency)["total_models"]
 
     # Result count & Action bar
@@ -992,6 +1004,12 @@ def page_compare():
 
     sym = cmp_res["currency_symbol"]
     winners = cmp_res["winners"]
+
+    _cmp_sig = tuple(sorted(int(x) for x in st.session_state.compare_list[:2]))
+    if len(_cmp_sig) >= 2 and _cmp_sig != st.session_state.get("_last_logged_cmp"):
+        st.session_state["_last_logged_cmp"] = _cmp_sig
+        _win_id = next((m["version_id"] for m in cmp_res["models_data"] if m["version_name"] == winners.get("cheapest")), None)
+        data.log_comparison_activity(st.session_state.session_id, list(_cmp_sig), winner_id=_win_id, criteria="cost+benchmarks")
 
     with cc3:
         spend_items = "".join([

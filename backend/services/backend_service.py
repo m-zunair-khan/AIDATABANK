@@ -302,6 +302,42 @@ class BackendService:
         return True
 
     @staticmethod
+    def log_search_event(session_id: str, query_text: str, filters_json: Optional[str], results_count: int) -> None:
+        """Persist a catalog search / filter action to search_logs."""
+        try:
+            db.execute_query(
+                """
+                INSERT INTO search_logs (session_id, query_text, filters_applied, results_count)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (session_id or "anon", (query_text or "")[:500] or None, filters_json, int(results_count)),
+                fetch_all=False,
+            )
+        except Exception:
+            pass
+
+    @staticmethod
+    def log_comparison_event(
+        session_id: str,
+        version_id_1: int,
+        version_id_2: int,
+        winner_version_id: Optional[int] = None,
+        criteria: str = "head-to-head",
+    ) -> None:
+        """Persist a head-to-head model comparison event to comparison_logs."""
+        try:
+            db.execute_query(
+                """
+                INSERT INTO comparison_logs (session_id, version_id_1, version_id_2, winner_version_id, comparison_criteria)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                (session_id or "anon", int(version_id_1), int(version_id_2), winner_version_id, (criteria or "head-to-head")[:100]),
+                fetch_all=False,
+            )
+        except Exception:
+            pass
+
+    @staticmethod
     def get_providers_and_countries() -> Tuple[List[str], List[str]]:
         """Returns sorted list of provider names and distinct headquarters countries."""
         raw_providers = db.execute_query("SELECT DISTINCT name, headquarters_country FROM providers ORDER BY name")
