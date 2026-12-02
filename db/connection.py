@@ -116,6 +116,19 @@ def _execute_sqlite(query: str, params: tuple, fetch_one: bool, fetch_all: bool)
         conn.close()
 
 
+def _is_transient_conn_error(err_msg: str) -> bool:
+    """Return True for dropped/stale MySQL connection errors worth retrying once."""
+    low = err_msg.lower()
+    return any(
+        tok in low
+        for tok in (
+            "2006", "2013", "2055",
+            "lost connection", "not available", "server has gone away",
+            "broken pipe", "eof", "timed out", "connection reset",
+        )
+    )
+
+
 def execute_query(
     query: str,
     params: Optional[Union[Tuple, List, Dict]] = None,
@@ -124,41 +137,59 @@ def execute_query(
 ) -> Any:
     """
     Execute a query and return results as list of dicts or single dict.
-    Automatically retries or falls back to SQLite if MySQL connection drops.
+    Retries once on stale pooled MySQL connections before falling back to SQLite.
     """
     global _USE_MYSQL, _DB_MODE
     params = params or ()
-    
+
     if _USE_MYSQL and _MYSQL_POOL:
-        conn = None
-        try:
-            conn = _MYSQL_POOL.get_connection()
-            conn.autocommit = True
-            cursor = conn.cursor(dictionary=True)
-            cursor.execute(query, params)
-            if fetch_one:
-                result = cursor.fetchone()
-            elif fetch_all:
-                result = cursor.fetchall()
-            else:
-                result = {"affected_rows": cursor.rowcount, "last_id": cursor.lastrowid}
-            cursor.close()
-            return result
-        except Exception as e:
-            # Do not silently fall back to SQLite on constraint/validation errors (e.g. duplicate key, CHECK)
-            err_msg = str(e)
-            if any(code in err_msg for code in ("1062", "1452", "3819", "1048")):
-                raise
-            # MySQL connection dropped or lost during query:
-            # Fall back to SQLite instantly so the user UI never crashes!
-            print(f"[!] MySQL error ({e}). Seamlessly falling back to SQLite...")
-            return _execute_sqlite(query, params, fetch_one, fetch_all)
-        finally:
-            if conn:
+        last_err = None
+        for attempt in range(2):
+            conn = None
+            try:
+                conn = _MYSQL_POOL.get_connection()
                 try:
-                    conn.close()
+                    conn.ping(reconnect=True, attempts=1, delay=0)
                 except Exception:
                     pass
+                conn.autocommit = True
+                cursor = conn.cursor(dictionary=True)
+                cursor.execute(query, params)
+                if fetch_one:
+                    result = cursor.fetchone()
+                elif fetch_all:
+                    result = cursor.fetchall()
+                else:
+                    result = {"affected_rows": cursor.rowcount, "last_id": cursor.lastrowid}
+                cursor.close()
+                return result
+            except Exception as e:
+                err_msg = str(e)
+                # Do not silently fall back to SQLite on constraint/validation errors (e.g. duplicate key, CHECK)
+                if any(code in err_msg for code in ("1062", "1452", "3819", "1048")):
+                    raise
+                last_err = e
+                if attempt == 0 and _is_transient_conn_error(err_msg):
+                    try:
+                        if conn:
+                            conn.close()
+                    except Exception:
+                        pass
+                    conn = None
+                    _init_mysql()
+                    if _USE_MYSQL and _MYSQL_POOL:
+                        continue
+                break
+            finally:
+                if conn:
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+        # MySQL connection dropped or lost during query:
+        # Fall back to SQLite instantly so the user UI never crashes!
+        print(f"[!] MySQL error ({last_err}). Seamlessly falling back to SQLite...")
+        return _execute_sqlite(query, params, fetch_one, fetch_all)
     else:
         # SQLite execution
         return _execute_sqlite(query, params, fetch_one, fetch_all)

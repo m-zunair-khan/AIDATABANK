@@ -164,7 +164,7 @@ def register_user(
     password: str,
     email: Optional[str] = None,
 ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
-    """Register a new standard user with unique username and optional unique email."""
+    """Register a new user with a unique username (case-insensitive uniqueness, case-sensitive login)."""
     ensure_users_table()
 
     uname = (username or "").strip()
@@ -177,32 +177,62 @@ def register_user(
     if mail and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", mail):
         return False, "Please enter a valid email address.", None
 
-    if db.execute_query("SELECT user_id FROM users WHERE username = %s", (uname,), fetch_one=True):
-        return False, f"Username '{uname}' is already taken. Please choose another.", None
-    if mail and db.execute_query("SELECT user_id FROM users WHERE email = %s", (mail,), fetch_one=True):
+    existing_user = db.execute_query(
+        "SELECT user_id, username FROM users WHERE LOWER(username) = LOWER(%s)",
+        (uname,),
+        fetch_one=True,
+    )
+    if existing_user:
+        existing_name = existing_user.get("username", uname)
+        if existing_name == uname:
+            return False, f"Username '{uname}' is already taken. Please choose another.", None
+        return (
+            False,
+            f"Username '{uname}' is already taken (matches existing '{existing_name}'). Please choose another.",
+            None,
+        )
+    if mail and db.execute_query("SELECT user_id FROM users WHERE LOWER(email) = LOWER(%s)", (mail,), fetch_one=True):
         return False, "An account with this email already exists.", None
 
     pw_hash = hash_password(password)
-    res = db.execute_query(
-        "INSERT INTO users (username, email, password_hash, role) VALUES (%s, %s, %s, 'user')",
-        (uname, mail, pw_hash),
-        fetch_all=False,
-    )
+    try:
+        res = db.execute_query(
+            "INSERT INTO users (username, email, password_hash, role) VALUES (%s, %s, %s, 'user')",
+            (uname, mail, pw_hash),
+            fetch_all=False,
+        )
+    except Exception as exc:
+        err_str = str(exc)
+        if "1062" in err_str or "UNIQUE" in err_str.upper():
+            return False, f"Username '{uname}' or email is already taken. Please choose another.", None
+        raise
+
     uid = res.get("last_id") if isinstance(res, dict) else None
     if not uid:
-        row = db.execute_query("SELECT user_id FROM users WHERE username = %s", (uname,), fetch_one=True)
-        uid = row["user_id"] if row else None
+        rows = db.execute_query(
+            "SELECT user_id, username FROM users WHERE LOWER(username) = LOWER(%s)",
+            (uname,),
+            fetch_all=True,
+        ) or []
+        matched = next((r for r in rows if r.get("username") == uname), None)
+        uid = matched["user_id"] if matched else None
 
     # Keep SQLite fallback synced when MySQL is active
     if db.is_mysql() and settings.SQLITE_PATH.exists():
         try:
             conn = sqlite3.connect(str(settings.SQLITE_PATH), timeout=15)
             cur = conn.cursor()
-            cur.execute("SELECT user_id FROM users WHERE username = ?", (uname,))
-            if not cur.fetchone():
+            cur.execute("SELECT user_id FROM users WHERE LOWER(username) = LOWER(?)", (uname,))
+            sq_row = cur.fetchone()
+            if not sq_row:
                 cur.execute(
                     "INSERT INTO users (username, email, password_hash, role) VALUES (?, ?, ?, 'user')",
                     (uname, mail, pw_hash),
+                )
+            else:
+                cur.execute(
+                    "UPDATE users SET username = ?, email = ?, password_hash = ?, role = 'user' WHERE user_id = ?",
+                    (uname, mail, pw_hash, sq_row[0]),
                 )
             conn.commit()
             conn.close()
@@ -218,20 +248,22 @@ def register_user(
 
 
 def authenticate_user(username: str, password: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
-    """Authenticate a user or admin by username and password."""
+    """Authenticate a user or admin with exact case-sensitive username and password."""
     ensure_users_table()
 
     uname = (username or "").strip()
     if not uname or not password:
         return False, "Please enter both username and password.", None
 
-    row = db.execute_query(
-        "SELECT user_id, username, email, password_hash, role FROM users WHERE username = %s",
+    rows = db.execute_query(
+        "SELECT user_id, username, email, password_hash, role FROM users WHERE LOWER(username) = LOWER(%s)",
         (uname,),
-        fetch_one=True,
-    )
+        fetch_all=True,
+    ) or []
+    # Enforce strict case-sensitive username matching across both MySQL (_ci) and SQLite
+    row = next((r for r in rows if r.get("username") == uname), None)
     if not row or not verify_password(password, row.get("password_hash", "")):
-        return False, "Invalid username or password.", None
+        return False, "Invalid username or password. (Usernames and passwords are case-sensitive.)", None
 
     return True, f"Signed in as {row['username']}.", {
         "user_id": row["user_id"],

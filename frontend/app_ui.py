@@ -2292,8 +2292,9 @@ def page_account():
 
     with tab_login:
         with st.form("login_form"):
-            l_user = st.text_input("Username:", placeholder="Enter your username (e.g. admin or your username)")
-            l_pass = st.text_input("Password:", type="password", placeholder="Enter your password")
+            l_user = st.text_input("Username:", placeholder="Enter your username (case-sensitive, e.g. admin)")
+            l_pass = st.text_input("Password:", type="password", placeholder="Enter your password (case-sensitive)")
+            st.caption("Both username and password are case-sensitive.")
             l_btn = st.form_submit_button("Sign In", type="primary")
             if l_btn:
                 ok, msg, user_info = auth.authenticate_user(l_user, l_pass)
