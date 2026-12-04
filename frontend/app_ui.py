@@ -365,8 +365,8 @@ def render_header(page_key: str, page_title: str, page_desc: str, help_title: st
 
         render_html(f"""
         <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-            <span style="color: #C8F169; font-size: 1.25rem; font-weight: 800;">◆</span>
-            <span style="color: #EDEFE9; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em;">NEXUS AI</span>
+            <span class="nexus-brand-diamond">◆</span>
+            <span class="nexus-brand-wordmark">NEXUS AI</span>
             <span class="nexus-badge badge-neutral" style="font-size: 0.68rem; padding: 2px 7px; border-radius: 4px;">Enterprise</span>
             {auth_badge}
         </div>
