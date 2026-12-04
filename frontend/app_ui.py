@@ -1216,6 +1216,8 @@ def page_compare():
                 cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Built for step-by-step logical, math, and complex problem solving.">Reasoning:</span><span class="nexus-compare-val">{cot_val}</span></div>'
             if not (diff_only and all_same_vision):
                 cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Can read and analyze uploaded images, screenshots, or charts.">Vision / Multimodal:</span><span class="nexus-compare-val">{vision_val}</span></div>'
+            coding_val = "✓ Supported" if (m["supports_tool_use"] or m["supports_reasoning"] or "code" in str(m.get("version_name") or "").lower() or "coder" in str(m.get("version_name") or "").lower()) else "General"
+            cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Suitability for programming, debugging, and code generation.">Coding Support:</span><span class="nexus-compare-val">{coding_val}</span></div>'
 
             lims = m.get("limitations") or []
             lim_block = (
@@ -1901,18 +1903,20 @@ def page_profile():
         st.markdown("#### C. Practical Monthly Cost Examples")
         ex_1k_cost = (1000 * 500 / 1_000_000.0) * in_p + (1000 * 200 / 1_000_000.0) * out_p
         ex_10k_cost = (10000 * 500 / 1_000_000.0) * in_p + (10000 * 200 / 1_000_000.0) * out_p
+        ex_10k_long_cost = (10000 * 2000 / 1_000_000.0) * in_p + (10000 * 500 / 1_000_000.0) * out_p
         ex_per_req = (500 / 1_000_000.0) * in_p + (200 / 1_000_000.0) * out_p
 
-        pc1, pc2, pc3, pc4 = st.columns([1.4, 1.4, 1.4, 1.4])
-        pc1.metric("1,000 Requests / Month", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_1k_cost:,.2f}", help="Assumes 500 input + 200 output tokens per request (~0.5M in / 0.2M out).")
-        pc2.metric("10,000 Requests / Month", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_10k_cost:,.2f}", help="Assumes 500 input + 200 output tokens per request (~5.0M in / 2.0M out).")
-        pc3.metric("Typical Request Cost", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_per_req:.5f}", help="Estimated API token cost for 1 message of 500 input + 200 output tokens.")
-        with pc4:
+        pc1, pc2, pc3, pc4, pc5 = st.columns([1.2, 1.2, 1.3, 1.1, 1.2])
+        pc1.metric("1,000 req/mo (Short)", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_1k_cost:,.2f}", help="Assumes 500 input + 200 output tokens per request (~0.5M in / 0.2M out).")
+        pc2.metric("10,000 req/mo (Short)", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_10k_cost:,.2f}", help="Assumes 500 input + 200 output tokens per request (~5.0M in / 2.0M out).")
+        pc3.metric("10,000 req/mo (Long)", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_10k_long_cost:,.2f}", help="Assumes longer prompts: 2,000 input + 500 output tokens/request (~20M in / 5M out).")
+        pc4.metric("Cost / Request", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_per_req:.5f}", help="Estimated API token cost for 1 message of 500 input + 200 output tokens.")
+        with pc5:
             st.markdown("<div style='height: 18px;'></div>", unsafe_allow_html=True)
-            if st.button("Open Cost Calculator →", key=f"prof_calc_btn_{target_vid}", use_container_width=True):
+            if st.button("Cost Calculator →", key=f"prof_calc_btn_{target_vid}", help="Customize daily requests and token lengths in the full Cost Calculator.", use_container_width=True):
                 st.switch_page(nav_pages["calculator"])
         st.caption(
-            f"Assumes 500 input tokens (~375 words) + 200 output tokens (~150 words) per request, using live prices "
+            f"Short scenario = 500 input + 200 output tokens/request; Long scenario = 2,000 input + 500 output tokens/request, using live prices "
             f"({m_in_price} in / {m_out_price} out per 1M). Actual invoices depend on prompt length, caching, and provider tiers."
         )
 
@@ -2617,6 +2621,27 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
                 help="Expected messages or API calls per day (used to estimate monthly spend over 30 days).",
                 key=f"{key_prefix}_ed_daily",
             )
+            tok_c1, tok_c2 = st.columns(2)
+            with tok_c1:
+                avg_in_edit = st.number_input(
+                    "Avg Input Tokens",
+                    min_value=10,
+                    max_value=200000,
+                    value=int(d_params.get("avg_input_tokens") or 1500),
+                    step=100,
+                    help="Average text you send per request (~750 words per 1,000 tokens).",
+                    key=f"{key_prefix}_ed_in_tok",
+                )
+            with tok_c2:
+                avg_out_edit = st.number_input(
+                    "Avg Output Tokens",
+                    min_value=10,
+                    max_value=50000,
+                    value=int(d_params.get("avg_output_tokens") or 500),
+                    step=50,
+                    help="Average reply length generated per request.",
+                    key=f"{key_prefix}_ed_out_tok",
+                )
             caps_edit = st.multiselect(
                 "Required Features",
                 VALID_CAPABILITIES,
@@ -2638,8 +2663,8 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
                 "budget_currency": st.session_state.currency,
                 "max_price_per_1m": None if no_budget_cap else d_params.get("max_price_per_1m"),
                 "daily_requests": int(daily_req_edit),
-                "avg_input_tokens": int(d_params.get("avg_input_tokens") or 1500),
-                "avg_output_tokens": int(d_params.get("avg_output_tokens") or 500),
+                "avg_input_tokens": int(avg_in_edit),
+                "avg_output_tokens": int(avg_out_edit),
                 "min_context_tokens": int(ctx_edit),
                 "required_capabilities": list(caps_edit),
                 "reasoning_required": bool(reason_edit),
@@ -3057,19 +3082,30 @@ def page_analytics():
         )
 
     an_suite_id = 1
+    an_price_axis = "Input"
     if sel_report == "Cost vs Performance":
         an_suites = data.get_benchmark_suites() or []
         if an_suites:
-            an_suite_map = {s["name"]: int(s["benchmark_id"]) for s in an_suites}
-            pref_s = "SWE-bench Verified" if "SWE-bench Verified" in an_suite_map else list(an_suite_map.keys())[0]
-            sel_an_suite = st.selectbox(
-                "Benchmark Suite for Cost vs Performance:",
-                list(an_suite_map.keys()),
-                index=list(an_suite_map.keys()).index(pref_s),
-                key="analytics_cost_perf_suite_sel",
-                help="Plots only models that have a real recorded score on this single comparable benchmark suite.",
-            )
-            an_suite_id = an_suite_map[sel_an_suite]
+            an_c1, an_c2 = st.columns([2.5, 1.5])
+            with an_c1:
+                an_suite_map = {s["name"]: int(s["benchmark_id"]) for s in an_suites}
+                pref_s = "SWE-bench Verified" if "SWE-bench Verified" in an_suite_map else list(an_suite_map.keys())[0]
+                sel_an_suite = st.selectbox(
+                    "Benchmark Suite for Cost vs Performance:",
+                    list(an_suite_map.keys()),
+                    index=list(an_suite_map.keys()).index(pref_s),
+                    key="analytics_cost_perf_suite_sel",
+                    help="Plots only models that have a real recorded score on this single comparable benchmark suite.",
+                )
+                an_suite_id = an_suite_map[sel_an_suite]
+            with an_c2:
+                an_price_axis = st.radio(
+                    "Price Axis:",
+                    ["Input", "Output"],
+                    horizontal=True,
+                    key="analytics_cost_perf_axis",
+                    help="Compare benchmark performance against either Input or Output token pricing.",
+                )
 
     # Presets Row (Save / Load Report Presets in session_state)
     ps_c1, ps_c2, ps_c3, ps_c4 = st.columns([2, 1.2, 1.2, 2.5])
@@ -3150,11 +3186,18 @@ def page_analytics():
             st.caption(f"{rep_desc} — Only models with verified scores on this benchmark suite are plotted (missing models are omitted rather than estimated).")
         elif sel_report == "Historical Pricing Trends":
             st.caption(f"{rep_desc} — Shows models with 2+ recorded snapshots in pricing history.")
+        elif sel_report == "Context Window Distribution":
+            st.caption(f"{rep_desc} — Context Window (Reading Memory) is how much text an AI can read at once (128k tokens ≈ 200 pages).")
         elif rep_desc:
             st.caption(rep_desc)
 
         if rep_meta.get("type") == "scatter":
             x_field = rep_meta.get("x")
+            if sel_report == "Cost vs Performance" and an_price_axis == "Output":
+                sym_an = curr_info["symbol"]
+                cand_out = f"Output ({sym_an}/1M)"
+                if cand_out in df_chart.columns:
+                    x_field = cand_out
             y_field = rep_meta.get("y")
             color_field = rep_meta.get("color", "Lab")
             unique_labs = sorted(df_chart[color_field].unique().tolist())
