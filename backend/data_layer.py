@@ -567,6 +567,7 @@ def get_leaderboard(
             else:
                 rank_style = "plain"
 
+            src_str = str(r.get("source") or "")
             rows.append({
                 "Rank": rank_label,
                 "Rank_Style": rank_style,
@@ -575,6 +576,8 @@ def get_leaderboard(
                 "Score": sc,
                 "Relative Score": rel_score,
                 "Price": in_p_conv,
+                "Source": src_str,
+                "Provenance": "Official" if "Official" in src_str else "Seeded Sample",
                 "version_id": r["version_id"]
             })
             rank += 1
@@ -737,35 +740,112 @@ def get_recommendations(
     use_case: str,
     budget_cap: float,
     min_context: int,
-    currency: str = "USD ($)"
+    currency: str = "USD ($)",
+    required_capabilities: Optional[List[str]] = None,
+    est_input_m: float = 5.0,
+    est_output_m: float = 1.5,
 ) -> List[Dict[str, Any]]:
     """
-    Executes constraint-based matching using stored procedure sp_recommend_model.
-    Converts budget cap from active currency to USD, executes query, and converts output prices.
-    Identifies the best-value recommendation.
+    Executes constraint-based matching using stored procedure sp_recommend_model
+    and enriches each match with verified pricing estimates, capabilities,
+    benchmark provenance (Official vs Seeded Sample), and transparent match reasons.
     """
     curr_info = get_currency_info(currency)
     rate = curr_info["rate"]
     budget_cap_usd = budget_cap / rate if rate > 0 else budget_cap
 
     raw_matches = BackendService.get_model_recommendations(use_case, budget_cap_usd, min_context)
+    catalog_by_id = {m.get("version_id"): m for m in BackendService.get_all_models_for_catalog()}
+    top_bench_map = BackendService.get_top_benchmarks_map()
+    notes_map = BackendService.get_use_case_notes_map(use_case)
+    req_caps = set(required_capabilities or [])
+
     results = []
 
     for m in raw_matches:
+        vid = m.get("version_id")
+        cat = catalog_by_id.get(vid, {})
+
+        # Extract authentic capabilities
+        caps: List[str] = []
+        if cat.get("supports_tool_use"):
+            caps.append("Tool Calling")
+        if cat.get("supports_reasoning"):
+            caps.append("Reasoning")
+        in_mod = str(cat.get("input_modalities") or "")
+        out_mod = str(cat.get("output_modalities") or "")
+        if "image" in in_mod.lower():
+            caps.append("Vision")
+        if "image" in out_mod.lower():
+            caps.append("Image Gen")
+        if cat.get("is_free") or cat.get("has_free_tier"):
+            caps.append("Free")
+
+        # Apply optional user requirement filters transparently
+        if "Tool Calling" in req_caps and "Tool Calling" not in caps:
+            continue
+        if "Reasoning" in req_caps and "Reasoning" not in caps:
+            continue
+        if "Vision" in req_caps and "Vision" not in caps:
+            continue
+        if "Image Gen" in req_caps and "Image Gen" not in caps:
+            continue
+        if "Free Only" in req_caps and "Free" not in caps:
+            continue
+
         in_val = m.get("input_price_per_1m_tokens") or m.get("input_price") or 0.0
         out_val = m.get("output_price_per_1m_tokens") or m.get("output_price") or 0.0
         suitability = float(m.get("suitability_score") or 0.0)
         in_conv = round(float(in_val) * rate, 3)
         out_conv = round(float(out_val) * rate, 3)
+        ctx_len = int(m.get("context_length") or 0)
+        est_monthly = round((float(est_input_m) * in_conv) + (float(est_output_m) * out_conv), 2)
+
+        tb = top_bench_map.get(vid)
+        if tb:
+            max_s = tb["max_score"]
+            score_fmt = f"{tb['score']:.0f}" if max_s > 100 else f"{tb['score']:.1f}"
+            top_bench_str = f"{tb['benchmark_name']}: {score_fmt} / {max_s:.0f}"
+            bench_official = bool(tb["is_official"])
+            bench_prov = "Official" if bench_official else "Seeded Sample"
+        else:
+            top_bench_str = "Not benchmarked yet"
+            bench_official = False
+            bench_prov = "Unavailable"
+
+        avg_rating = float(cat.get("avg_rating") or 0.0)
+        uc_note = notes_map.get(vid, "")
+
+        # Compose transparent, factual match explanation (zero invented claims)
+        reasons = [f"{int(round(suitability * 100))}% match for {use_case}"]
+        if in_conv == 0 and out_conv == 0:
+            reasons.append("free usage tier")
+        elif budget_cap > 0:
+            reasons.append("within your price limit")
+        if ctx_len >= 128_000:
+            reasons.append(f"large {format_context(ctx_len)} reading window")
+        elif ctx_len > 0:
+            reasons.append(f"{format_context(ctx_len)} reading window")
+        if uc_note:
+            reasons.append(uc_note)
 
         results.append({
-            "version_id": m.get("version_id"),
+            "version_id": vid,
             "Model": m.get("version_name"),
             "Provider": m.get("provider_name"),
             "Input / 1M": in_conv,
             "Output / 1M": out_conv,
-            "Context": int(m.get('context_length') or 0),
+            "Estimated Monthly Cost": est_monthly,
+            "Context": ctx_len,
             "Suitability Score": suitability,
+            "Capabilities": caps,
+            "Avg Rating": round(avg_rating, 2) if avg_rating > 0 else None,
+            "Top Benchmark": top_bench_str,
+            "Benchmark Official": bench_official,
+            "Benchmark Provenance": bench_prov,
+            "Use Case Note": uc_note,
+            "Match Reason": " · ".join(reasons),
+            "Is Free": bool(in_conv == 0 and out_conv == 0),
         })
 
     # Sort candidates by suitability score DESC, then cost ASC

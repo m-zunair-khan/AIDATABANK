@@ -167,7 +167,7 @@ class BackendService:
         """Fetches leaderboard rankings for a given benchmark suite."""
         return db.execute_query("""
             SELECT mv.version_id, mv.version_name, p.name AS provider_name, p.headquarters_country,
-                   bs.score, b.max_score,
+                   bs.score, b.max_score, bs.source,
                    ROUND((bs.score / NULLIF(b.max_score, 0)) * 100, 2) AS pct_score,
                    ph.input_price_per_1m_tokens AS price_per_1m,
                    ph.input_price_per_1m_tokens, ph.output_price_per_1m_tokens,
@@ -290,6 +290,50 @@ class BackendService:
         """Executes stored procedure sp_recommend_model to compute workload recommendations."""
         results = db.call_procedure("sp_recommend_model", (use_case, budget_cap_usd, min_context))
         return results[0] if results else []
+
+    @staticmethod
+    def get_top_benchmarks_map() -> Dict[int, Dict[str, Any]]:
+        """Returns each model's strongest benchmark evaluation, preferring official sources."""
+        rows = db.execute_query("""
+            SELECT bs.version_id, b.name AS benchmark_name, bs.score, b.max_score, bs.source,
+                   ROUND((bs.score / NULLIF(b.max_score, 0)) * 100, 1) AS pct_score
+            FROM benchmark_scores bs
+            JOIN benchmarks b ON bs.benchmark_id = b.benchmark_id
+        """) or []
+        best: Dict[int, Dict[str, Any]] = {}
+        for r in rows:
+            vid = r.get("version_id")
+            if vid is None:
+                continue
+            src = str(r.get("source") or "")
+            is_off = "Official" in src
+            pct = float(r.get("pct_score") or 0.0)
+            prev = best.get(vid)
+            rank_key = (1 if is_off else 0, pct)
+            if prev is None or rank_key > prev["_rank_key"]:
+                best[vid] = {
+                    "benchmark_name": r.get("benchmark_name"),
+                    "score": float(r.get("score") or 0.0),
+                    "max_score": float(r.get("max_score") or 100.0),
+                    "pct_score": pct,
+                    "source": src,
+                    "is_official": is_off,
+                    "_rank_key": rank_key,
+                }
+        for item in best.values():
+            item.pop("_rank_key", None)
+        return best
+
+    @staticmethod
+    def get_use_case_notes_map(use_case: str) -> Dict[int, str]:
+        """Returns real database suitability notes for a given use case keyed by version_id."""
+        rows = db.execute_query("""
+            SELECT muc.version_id, muc.notes
+            FROM model_use_cases muc
+            JOIN use_cases uc ON muc.use_case_id = uc.use_case_id
+            WHERE uc.name = %s
+        """, (use_case,)) or []
+        return {int(r["version_id"]): str(r["notes"]) for r in rows if r.get("version_id") and r.get("notes")}
 
     @staticmethod
     def get_all_community_reviews() -> List[Dict[str, Any]]:
