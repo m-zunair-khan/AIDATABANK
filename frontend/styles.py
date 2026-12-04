@@ -1,14 +1,15 @@
 """
 NEXUS AI — Enterprise Design System & Styling Engine (ui/styles.py)
 ==================================================================
-Cohesive "Ink + Acid Lime" dark theme per design specification:
-- Background: Deep Ink (#0B0C0A)
-- Surface/Cards: #131512, flat 1px borders (#242722), radius 8px
-- Accent: Acid Lime (#C8F169), softer fallback (#B4D957)
-- Text: Off-White (#EDEFE9), Secondary (#A3A89C), Muted (#6B6E66)
-- Severity only: High (#FF6B6B), Medium (#F5B94A), Low/OK neutral gray
+Cohesive "Cosmic Obsidian + Neon Aurora" dark-glass theme:
+- Background: Deep Obsidian Navy (#070A12) + neon aurora mesh backdrop
+- Surface/Cards: Frosted glass rgba(15, 20, 32, 0.80) with subtle borders
+- Primary Accent: Electric Cyan (#38BDF8) / Aqua (#22D3EE)
+- Supporting Accents: Electric Violet (#A78BFA), Mint Teal (#2DD4BF), Coral Pink (#F472B6)
+- Text: Ice White (#F1F5F9), Secondary (#A9B4C7), Muted (#6E7B91)
+- Severity only: High (#FF6B6B), Medium (#F5B94A), Low/OK cyan-slate
 - Fonts: Inter (UI), JetBrains Mono (numbers, tokens, prices)
-- Focus ring: #C8F169 with 2px shadow
+- Focus ring: #38BDF8 with 2px glow
 - Consistent 16-24px spacing, max-width ~1200px
 """
 
@@ -46,10 +47,10 @@ THEME_CSS = """
         --bg-card-hover: rgba(20, 27, 44, 0.90);
         --border-subtle: rgba(148, 163, 184, 0.16);
         --border-hover: rgba(56, 189, 248, 0.55);
-        --accent-lime: #C8F169;
+        --accent-lime: #22D3EE;
         --accent-cyan: #38BDF8;
         --accent-violet: #A78BFA;
-        --accent-emerald: #34D399;
+        --accent-emerald: #2DD4BF;
         --accent-pink: #F472B6;
         --accent-amber: #F5B94A;
         --accent-rose: #FF6B6B;
@@ -74,7 +75,7 @@ THEME_CSS = """
             radial-gradient(950px 520px at 88% -6%, rgba(56, 189, 248, 0.24), transparent 62%),
             radial-gradient(820px 520px at -6% 12%, rgba(167, 139, 250, 0.20), transparent 62%),
             radial-gradient(760px 480px at 92% 96%, rgba(244, 114, 182, 0.18), transparent 62%),
-            radial-gradient(700px 460px at 8% 92%, rgba(200, 241, 105, 0.16), transparent 62%),
+            radial-gradient(700px 460px at 8% 92%, rgba(45, 212, 191, 0.16), transparent 62%),
             linear-gradient(180deg, rgba(7, 10, 18, 0.40) 0%, rgba(9, 13, 24, 0.54) 100%)__BG_LAYER__ !important;
         background-color: #070A12 !important;
         background-size: cover !important;
@@ -96,7 +97,7 @@ THEME_CSS = """
         backdrop-filter: blur(14px) !important;
         -webkit-backdrop-filter: blur(14px) !important;
         border-bottom: 1px solid rgba(56, 189, 248, 0.24) !important;
-        box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(200, 241, 105, 0.14) !important;
+        box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(167, 139, 250, 0.18) !important;
     }
 
     [data-testid="stHeader"] nav a,
@@ -117,9 +118,9 @@ THEME_CSS = """
 
     [data-testid="stHeader"] nav a[aria-current="page"],
     [data-testid="stHeader"] nav a[data-active="true"] {
-        color: #C8F169 !important;
-        background: linear-gradient(90deg, rgba(200, 241, 105, 0.16), rgba(56, 189, 248, 0.14)) !important;
-        border: 1px solid rgba(200, 241, 105, 0.28) !important;
+        color: #7DD3FC !important;
+        background: linear-gradient(90deg, rgba(56, 189, 248, 0.18), rgba(167, 139, 250, 0.16)) !important;
+        border: 1px solid rgba(56, 189, 248, 0.34) !important;
         font-weight: 600 !important;
     }
 
@@ -158,13 +159,13 @@ THEME_CSS = """
 
     @keyframes nexusDiamondPulse {
         0%, 100% {
-            color: #C8F169;
-            text-shadow: 0 0 10px rgba(200, 241, 105, 0.55), 0 0 22px rgba(56, 189, 248, 0.35);
+            color: #22D3EE;
+            text-shadow: 0 0 10px rgba(34, 211, 238, 0.60), 0 0 22px rgba(167, 139, 250, 0.40);
             transform: scale(1) rotate(0deg);
         }
         50% {
-            color: #38BDF8;
-            text-shadow: 0 0 14px rgba(56, 189, 248, 0.85), 0 0 26px rgba(167, 139, 250, 0.55);
+            color: #A78BFA;
+            text-shadow: 0 0 14px rgba(167, 139, 250, 0.85), 0 0 26px rgba(244, 114, 182, 0.55);
             transform: scale(1.12) rotate(12deg);
         }
     }
@@ -185,14 +186,14 @@ THEME_CSS = """
 
     .nexus-brand-diamond {
         display: inline-block;
-        color: #C8F169;
+        color: #22D3EE;
         font-size: 1.32rem;
         font-weight: 800;
         animation: nexusDiamondPulse 3.8s ease-in-out infinite;
     }
 
     .nexus-brand-wordmark {
-        background: linear-gradient(90deg, #C8F169 0%, #38BDF8 28%, #A78BFA 56%, #F472B6 82%, #C8F169 100%);
+        background: linear-gradient(90deg, #22D3EE 0%, #38BDF8 26%, #A78BFA 54%, #F472B6 80%, #22D3EE 100%);
         background-size: 240% auto;
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
@@ -206,7 +207,7 @@ THEME_CSS = """
     .nexus-page-title {
         font-size: 26px;
         font-weight: 700;
-        background: linear-gradient(90deg, #F8FAFC 0%, #D9F99D 48%, #7DD3FC 100%);
+        background: linear-gradient(90deg, #F8FAFC 0%, #BAE6FD 50%, #DDD6FE 100%);
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
         letter-spacing: -0.02em;
@@ -243,8 +244,8 @@ THEME_CSS = """
     }
 
     .nexus-help-box:hover {
-        border-color: rgba(200, 241, 105, 0.45);
-        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5), 0 0 18px rgba(56, 189, 248, 0.14);
+        border-color: rgba(167, 139, 250, 0.55);
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5), 0 0 18px rgba(56, 189, 248, 0.16);
     }
 
     .nexus-help-title {
@@ -280,24 +281,24 @@ THEME_CSS = """
 
     /* Buttons */
     button[kind="primary"], .stButton > button[kind="primary"] {
-        background: linear-gradient(135deg, #C8F169 0%, #4ADE80 55%, #38BDF8 100%) !important;
-        border: 1px solid rgba(200, 241, 105, 0.7) !important;
+        background: linear-gradient(135deg, #22D3EE 0%, #38BDF8 52%, #818CF8 100%) !important;
+        border: 1px solid rgba(103, 232, 249, 0.7) !important;
         border-radius: 8px !important;
-        color: #060911 !important;
+        color: #050914 !important;
         font-weight: 700 !important;
         font-size: 0.85rem !important;
         padding: 0.42rem 0.65rem !important;
         white-space: nowrap !important;
-        box-shadow: 0 4px 14px rgba(56, 189, 248, 0.18) !important;
+        box-shadow: 0 4px 16px rgba(56, 189, 248, 0.25) !important;
         transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
     }
 
     button[kind="primary"]:hover, .stButton > button[kind="primary"]:hover {
-        background: linear-gradient(135deg, #D9F99D 0%, #6EE7B7 55%, #7DD3FC 100%) !important;
-        border-color: #D9F99D !important;
-        color: #060911 !important;
+        background: linear-gradient(135deg, #67E8F9 0%, #7DD3FC 52%, #A5B4FC 100%) !important;
+        border-color: #BAE6FD !important;
+        color: #050914 !important;
         transform: translateY(-1.5px) !important;
-        box-shadow: 0 8px 22px rgba(56, 189, 248, 0.30), 0 0 16px rgba(200, 241, 105, 0.28) !important;
+        box-shadow: 0 8px 24px rgba(56, 189, 248, 0.38), 0 0 18px rgba(129, 140, 248, 0.30) !important;
     }
 
     button[kind="primary"]:active, .stButton > button:active {
@@ -352,9 +353,9 @@ THEME_CSS = """
     }
 
     .stTabs [aria-selected="true"] {
-        background: linear-gradient(90deg, rgba(200, 241, 105, 0.15), rgba(56, 189, 248, 0.14)) !important;
+        background: linear-gradient(90deg, rgba(56, 189, 248, 0.18), rgba(167, 139, 250, 0.14)) !important;
         border-bottom: 2.5px solid #38BDF8 !important;
-        color: #E2F8B5 !important;
+        color: #BAE6FD !important;
         font-weight: 600 !important;
     }
 
@@ -412,7 +413,7 @@ THEME_CSS = """
         backdrop-filter: blur(12px);
         -webkit-backdrop-filter: blur(12px);
         border: 1px solid rgba(148, 163, 184, 0.18);
-        border-top: 2.5px solid #C8F169;
+        border-top: 2.5px solid #38BDF8;
         border-radius: 10px;
         padding: 12px 14px;
         display: flex;
@@ -426,29 +427,29 @@ THEME_CSS = """
     }
 
     .nexus-kpi-card:hover {
-        border-color: rgba(200, 241, 105, 0.65) !important;
+        border-color: rgba(56, 189, 248, 0.70) !important;
         background: rgba(22, 30, 48, 0.92) !important;
-        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.7), 0 0 16px rgba(200, 241, 105, 0.22) !important;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.7), 0 0 16px rgba(56, 189, 248, 0.24) !important;
         transform: translateY(-2.5px);
     }
 
     /* Multi-color per-card palette hooks (0..5) for KPI & Insight cards */
-    .nexus-accent-0 { border-top-color: #C8F169 !important; background: linear-gradient(160deg, rgba(200, 241, 105, 0.08) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
-    .nexus-accent-1 { border-top-color: #34D399 !important; background: linear-gradient(160deg, rgba(52, 211, 153, 0.08) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
+    .nexus-accent-0 { border-top-color: #22D3EE !important; background: linear-gradient(160deg, rgba(34, 211, 238, 0.09) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
+    .nexus-accent-1 { border-top-color: #2DD4BF !important; background: linear-gradient(160deg, rgba(45, 212, 191, 0.09) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
     .nexus-accent-2 { border-top-color: #38BDF8 !important; background: linear-gradient(160deg, rgba(56, 189, 248, 0.09) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
-    .nexus-accent-3 { border-top-color: #F5B94A !important; background: linear-gradient(160deg, rgba(245, 185, 74, 0.08) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
+    .nexus-accent-3 { border-top-color: #F5B94A !important; background: linear-gradient(160deg, rgba(245, 185, 74, 0.09) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
     .nexus-accent-4 { border-top-color: #A78BFA !important; background: linear-gradient(160deg, rgba(167, 139, 250, 0.09) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
     .nexus-accent-5 { border-top-color: #F472B6 !important; background: linear-gradient(160deg, rgba(244, 114, 182, 0.09) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
 
-    .nexus-accent-0:hover { border-color: rgba(200, 241, 105, 0.70) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(200, 241, 105, 0.24) !important; }
-    .nexus-accent-1:hover { border-color: rgba(52, 211, 153, 0.70) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(52, 211, 153, 0.24) !important; }
+    .nexus-accent-0:hover { border-color: rgba(34, 211, 238, 0.75) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(34, 211, 238, 0.25) !important; }
+    .nexus-accent-1:hover { border-color: rgba(45, 212, 191, 0.75) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(45, 212, 191, 0.25) !important; }
     .nexus-accent-2:hover { border-color: rgba(56, 189, 248, 0.75) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(56, 189, 248, 0.26) !important; }
     .nexus-accent-3:hover { border-color: rgba(245, 185, 74, 0.75) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(245, 185, 74, 0.24) !important; }
     .nexus-accent-4:hover { border-color: rgba(167, 139, 250, 0.75) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(167, 139, 250, 0.26) !important; }
     .nexus-accent-5:hover { border-color: rgba(244, 114, 182, 0.75) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(244, 114, 182, 0.26) !important; }
 
-    .nexus-accent-0 .nexus-kpi-val, .nexus-accent-0 .nexus-insight-val { color: #E2F8B5; }
-    .nexus-accent-1 .nexus-kpi-val, .nexus-accent-1 .nexus-insight-val { color: #A7F3D0; }
+    .nexus-accent-0 .nexus-kpi-val, .nexus-accent-0 .nexus-insight-val { color: #A5F3FC; }
+    .nexus-accent-1 .nexus-kpi-val, .nexus-accent-1 .nexus-insight-val { color: #99F6E4; }
     .nexus-accent-2 .nexus-kpi-val, .nexus-accent-2 .nexus-insight-val { color: #BAE6FD; }
     .nexus-accent-3 .nexus-kpi-val, .nexus-accent-3 .nexus-insight-val { color: #FDE68A; }
     .nexus-accent-4 .nexus-kpi-val, .nexus-accent-4 .nexus-insight-val { color: #DDD6FE; }
@@ -502,9 +503,9 @@ THEME_CSS = """
     }
 
     .nexus-preset-btn.active {
-        border-color: #C8F169;
-        color: #C8F169;
-        background: rgba(200,241,105,0.08);
+        border-color: #38BDF8;
+        color: #7DD3FC;
+        background: rgba(56, 189, 248, 0.12);
     }
 
     /* Badges & Chips */
@@ -525,9 +526,9 @@ THEME_CSS = """
     }
 
     .badge-lime {
-        background: rgba(200, 241, 105, 0.14);
-        border: 1px solid rgba(200, 241, 105, 0.45);
-        color: #D9F99D;
+        background: rgba(34, 211, 238, 0.14);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #7DD3FC;
         font-weight: 600;
     }
 
@@ -701,9 +702,9 @@ THEME_CSS = """
     }
 
     .nexus-table td.winner-cell {
-        color: #C8F169;
+        color: #67E8F9;
         font-weight: 600;
-        background: rgba(200, 241, 105, 0.08);
+        background: rgba(56, 189, 248, 0.10);
     }
 
     /* Rank Pills */
@@ -764,7 +765,7 @@ THEME_CSS = """
     }
 
     .nexus-bar-fill {
-        background: linear-gradient(90deg, #38BDF8 0%, #34D399 52%, #C8F169 100%);
+        background: linear-gradient(90deg, #38BDF8 0%, #818CF8 52%, #F472B6 100%);
         height: 7px;
         border-radius: 6px;
         transform-origin: left center;
@@ -774,9 +775,9 @@ THEME_CSS = """
     .winner-badge {
         display: inline-flex;
         align-items: center;
-        background: rgba(200, 241, 105, 0.16);
-        color: #C8F169;
-        border: 1px solid rgba(200, 241, 105, 0.35);
+        background: rgba(34, 211, 238, 0.16);
+        color: #67E8F9;
+        border: 1px solid rgba(56, 189, 248, 0.40);
         border-radius: 5px;
         padding: 1px 7px;
         font-size: 0.72rem;
@@ -790,7 +791,7 @@ THEME_CSS = """
         backdrop-filter: blur(12px);
         -webkit-backdrop-filter: blur(12px);
         border: 1px solid rgba(56, 189, 248, 0.28);
-        border-left: 4px solid #C8F169;
+        border-left: 4px solid #38BDF8;
         border-radius: 10px;
         padding: 18px 22px;
         margin-top: 20px;
@@ -806,9 +807,9 @@ THEME_CSS = """
     }
 
     .nexus-verdict-tag {
-        background: linear-gradient(90deg, rgba(200, 241, 105, 0.22), rgba(56, 189, 248, 0.20));
-        border: 1px solid rgba(200, 241, 105, 0.45);
-        color: #E2F8B5;
+        background: linear-gradient(90deg, rgba(34, 211, 238, 0.22), rgba(167, 139, 250, 0.20));
+        border: 1px solid rgba(56, 189, 248, 0.45);
+        color: #BAE6FD;
         font-size: 0.72rem;
         font-weight: 700;
         text-transform: uppercase;
@@ -848,7 +849,7 @@ THEME_CSS = """
         transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
 
-    .nexus-winner-item:nth-child(2) { border-top-color: #C8F169; }
+    .nexus-winner-item:nth-child(2) { border-top-color: #2DD4BF; }
     .nexus-winner-item:nth-child(3) { border-top-color: #A78BFA; }
     .nexus-winner-item:nth-child(4) { border-top-color: #F472B6; }
 
@@ -901,7 +902,7 @@ THEME_CSS = """
         transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
 
-    .nexus-compare-card:nth-child(1) { border-top-color: #C8F169; }
+    .nexus-compare-card:nth-child(1) { border-top-color: #22D3EE; }
     .nexus-compare-card:nth-child(2) { border-top-color: #38BDF8; }
     .nexus-compare-card:nth-child(3) { border-top-color: #A78BFA; }
     .nexus-compare-card:nth-child(4) { border-top-color: #F472B6; }
@@ -993,8 +994,8 @@ THEME_CSS = """
     }
 
     .nexus-match-card.best-card {
-        border-left: 4px solid #C8F169;
-        background: linear-gradient(90deg, rgba(200, 241, 105, 0.10) 0%, rgba(56, 189, 248, 0.06) 45%, rgba(14, 19, 32, 0.86) 100%);
+        border-left: 4px solid #22D3EE;
+        background: linear-gradient(90deg, rgba(34, 211, 238, 0.12) 0%, rgba(167, 139, 250, 0.08) 45%, rgba(14, 19, 32, 0.86) 100%);
     }
 
     .nexus-match-header {
@@ -1019,7 +1020,7 @@ THEME_CSS = """
         font-family: var(--font-mono);
         font-size: 1.35rem;
         font-weight: 700;
-        color: #C8F169;
+        color: #67E8F9;
     }
 
     .nexus-savings-badge {
@@ -1054,9 +1055,9 @@ THEME_CSS = """
         transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
 
-    .nexus-spec-card:nth-child(4n+2) { border-top-color: rgba(200, 241, 105, 0.55); }
-    .nexus-spec-card:nth-child(4n+3) { border-top-color: rgba(167, 139, 250, 0.55); }
-    .nexus-spec-card:nth-child(4n+4) { border-top-color: rgba(244, 114, 182, 0.55); }
+    .nexus-spec-card:nth-child(4n+2) { border-top-color: rgba(45, 212, 191, 0.65); }
+    .nexus-spec-card:nth-child(4n+3) { border-top-color: rgba(167, 139, 250, 0.65); }
+    .nexus-spec-card:nth-child(4n+4) { border-top-color: rgba(244, 114, 182, 0.65); }
 
     .nexus-spec-card:hover {
         border-color: rgba(56, 189, 248, 0.60);
@@ -1296,8 +1297,8 @@ THEME_CSS = """
 </style>
 """.replace("__BG_LAYER__", _BG_LAYER)
 
-# Series palette on dark (vibrant, colorblind-distinct) matching UI neon-glass theme
-CHART_PALETTE = ["#C8F169", "#38BDF8", "#A78BFA", "#F472B6", "#F5B94A", "#34D399"]
+# Series palette on dark (vibrant, colorblind-distinct) matching UI neon-aurora theme
+CHART_PALETTE = ["#38BDF8", "#A78BFA", "#F472B6", "#2DD4BF", "#F5B94A", "#818CF8"]
 
 ISO_COUNTRY_MAP = {
     "United States": "US", "United Kingdom": "GB", "France": "FR",

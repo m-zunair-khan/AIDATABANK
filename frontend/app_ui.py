@@ -3,7 +3,7 @@ NEXUS AI — Frontier Model Intelligence & Enterprise Registry
 ============================================================
 Commercial-grade AI intelligence platform and model analytics engine.
 Unified with pure-Python DSA algorithms and backed by a 17-table relational schema.
-Design System: Ink + Acid Lime (Flat, Sharp, Responsive).
+Design System: Cosmic Obsidian + Neon Aurora (Frosted Glass, Electric Cyan & Violet).
 Data Access: Exclusively through data.py layer.
 """
 
@@ -42,7 +42,7 @@ st.set_page_config(
     initial_sidebar_state="collapsed"
 )
 
-# Apply cohesive Ink + Acid Lime design system
+# Apply cohesive Cosmic Neon-Aurora design system
 apply_theme()
 
 
@@ -447,7 +447,7 @@ def render_stat_cards():
                 <div class="nexus-kpi-val">{val}</div>
                 <div class="nexus-card-tooltip">
                     <div class="nexus-tooltip-hdr">CATALOG METRIC</div>
-                    <div class="nexus-tooltip-title">{label}: <span style="color:#C8F169;">{val}</span></div>
+                    <div class="nexus-tooltip-title">{label}: <span style="color:#38BDF8;">{val}</span></div>
                     <div class="nexus-tooltip-body">{tooltip}</div>
                 </div>
             </div>
@@ -812,7 +812,7 @@ def page_directory():
                     arrow = " ▼"
                     is_active_col = True
                 th_cls = ' class="num"' if is_num else ""
-                th_color = ' style="color: #C8F169; font-weight: 700;"' if is_active_col else ""
+                th_color = ' style="color: #38BDF8; font-weight: 700;"' if is_active_col else ""
                 return f'<th{th_cls}{th_color}>{title}{arrow}</th>'
 
             th_model_html = _th_hdr("Model", "Model Name: A to Z", "Model Name: Z to A")
@@ -840,7 +840,7 @@ def page_directory():
                     </td>
                     <td><span class="nexus-badge badge-neutral">{m['Lab']}</span></td>
                     <td class="num" style="color: #A3A89C;">{format_context(m['Context'])}</td>
-                    <td class="num" style="color: #C8F169; font-weight: 700;">{in_p}</td>
+                    <td class="num" style="color: #38BDF8; font-weight: 700;">{in_p}</td>
                     <td class="num" style="color: #EDEFE9;">{out_p}</td>
                     <td class="num" style="color: #F5B94A;">{rate_str}</td>
                     <td>{caps_html}</td>
@@ -937,7 +937,7 @@ def page_directory():
                 selected_vids = [int(df_models.iloc[idx]["version_id"]) for idx in selected_indices]
                 b1, b2 = st.columns([4, 1.8])
                 with b1:
-                    st.markdown(f"<span style='color: #C8F169; font-weight: 600;'>{len(selected_indices)} models selected in catalog</span>", unsafe_allow_html=True)
+                    st.markdown(f"<span style='color: #38BDF8; font-weight: 600;'>{len(selected_indices)} models selected in catalog</span>", unsafe_allow_html=True)
                 with b2:
                     if st.button(f"Compare ({len(selected_indices)}) Models →", key="act_multi_cmp", type="primary", use_container_width=True):
                         st.session_state.compare_list = selected_vids[:4]
@@ -966,7 +966,7 @@ def page_directory():
                             <div style="font-size: 0.78rem; color: #A3A89C; margin-top: 1px;">{m['Lab']} · <span style="color: #6B6E66;">{family}</span></div>
                         </div>
                         <div style="text-align: right;">
-                            <div style="font-family: var(--font-mono); font-weight: 700; color: #C8F169; font-size: 0.96rem;">{in_p}</div>
+                            <div style="font-family: var(--font-mono); font-weight: 700; color: #38BDF8; font-size: 0.96rem;">{in_p}</div>
                             <div style="font-size: 0.70rem; color: #6B6E66; font-family: var(--font-mono);">In / 1M ({curr_info['code']})</div>
                         </div>
                     </div>
@@ -1069,7 +1069,7 @@ def page_compare():
         render_html(f"""
         <div style="background: linear-gradient(160deg, rgba(18, 25, 42, 0.84), rgba(12, 16, 28, 0.88)); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.24); border-radius: 10px; padding: 12px 16px;">
             {spend_items}
-            <div style="border-top: 1px solid #242722; padding-top: 5px; margin-top: 5px; font-size: 0.80rem; color: #C8F169;">
+            <div style="border-top: 1px solid #242722; padding-top: 5px; margin-top: 5px; font-size: 0.80rem; color: #38BDF8;">
                 Cost Champion: <strong>{winners['cheapest']}</strong> ({sym}{winners['cheapest_cost']:,.2f}/mo)
             </div>
         </div>
@@ -1148,7 +1148,7 @@ def page_compare():
                 pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label">Input / 1M:</span><span class="nexus-compare-val">{sym}{m["input_price_conv"]:.3f}{in_best}</span></div>'
             if not (diff_only and all_same_out):
                 pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label">Output / 1M:</span><span class="nexus-compare-val">{sym}{m["output_price_conv"]:.3f}{out_best}</span></div>'
-            pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label">Est. Spend:</span><span class="nexus-compare-val" style="color: #C8F169;">{sym}{m["monthly_cost"]:,.2f}/mo{monthly_best}</span></div>'
+            pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label">Est. Spend:</span><span class="nexus-compare-val" style="color: #38BDF8;">{sym}{m["monthly_cost"]:,.2f}/mo{monthly_best}</span></div>'
 
             context_rows = ""
             if not (diff_only and all_same_ctx):
@@ -1244,7 +1244,7 @@ def page_compare():
         <div class="nexus-verdict-body">
             <p style="margin-bottom: 8px;">
                 <strong>Cost & Throughput Analysis:</strong> Deploying <strong>{cheapest_name}</strong> yields an estimated monthly saving of 
-                <span style="color: #C8F169; font-weight: 700; font-family: var(--font-mono);">{sym}{diff:,.2f}</span> ({pct_save:.1f}% spend reduction) 
+                <span style="color: #38BDF8; font-weight: 700; font-family: var(--font-mono);">{sym}{diff:,.2f}</span> ({pct_save:.1f}% spend reduction) 
                 at your projected monthly volume of {est_input_m:,.1f}M input / {est_output_m:,.1f}M output tokens.
             </p>
             <p style="margin-bottom: 8px;">
@@ -1354,7 +1354,7 @@ def page_leaderboard():
         <div class="nexus-suite-banner">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
                 <div>
-                    <div style="font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: #C8F169; font-weight: 700;">{suite_meta['domain']}</div>
+                    <div style="font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: #38BDF8; font-weight: 700;">{suite_meta['domain']}</div>
                     <div style="font-size: 1.15rem; font-weight: 700; color: #EDEFE9; margin-top: 2px;">{sel_suite}</div>
                 </div>
                 <div style="display: flex; gap: 8px;">
@@ -1366,7 +1366,7 @@ def page_leaderboard():
                 {suite_meta['description']}
             </div>
             <div style="font-size: 0.80rem; color: #A3A89C; margin-top: 8px; border-top: 1px solid #1C1F1A; padding-top: 6px;">
-                <span style="color: #C8F169; font-weight: 600;">Why it matters:</span> {suite_meta['why_it_matters']}
+                <span style="color: #38BDF8; font-weight: 600;">Why it matters:</span> {suite_meta['why_it_matters']}
             </div>
         </div>
         """)
@@ -1463,7 +1463,7 @@ def page_leaderboard():
                 with b_cols[idx % 2]:
                     render_html(f"""
                     <div style="background: linear-gradient(160deg, rgba(18, 25, 42, 0.84), rgba(12, 16, 28, 0.88)); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.20); border-radius: 8px; padding: 12px 14px; margin-bottom: 10px;">
-                        <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #C8F169; font-weight: 700;">{b_info['domain']}</div>
+                        <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #38BDF8; font-weight: 700;">{b_info['domain']}</div>
                         <div style="font-size: 0.95rem; font-weight: 700; color: #EDEFE9; margin-top: 1px;">{b_name}</div>
                         <div style="font-size: 0.80rem; color: #CCCFC7; margin-top: 6px; line-height: 1.4;">{b_info['description']}</div>
                         <div style="display: flex; gap: 6px; margin-top: 8px;">
@@ -1566,7 +1566,7 @@ def page_leaderboard():
                     <td style="width:38px;">{medal}</td>
                     <td style="font-weight:600;color:#EDEFE9;font-size:0.86rem;">{r.get('Model','')}</td>
                     <td><span class="nexus-badge badge-neutral" style="font-size:0.72rem;">{r.get('Lab','')}</span></td>
-                    <td class="num" style="font-weight:700;color:#C8F169;font-family:var(--font-mono);font-size:0.84rem;">{avg_disp}</td>
+                    <td class="num" style="font-weight:700;color:#38BDF8;font-family:var(--font-mono);font-size:0.84rem;">{avg_disp}</td>
                     <td class="num" style="color:#A3A89C;font-family:var(--font-mono);font-size:0.80rem;">{in_disp}</td>
                     <td class="num" style="color:#F5B94A;font-size:0.80rem;">{rtg_disp}</td>
                     {suite_tds}
@@ -1669,7 +1669,7 @@ def page_profile():
             cap_cards = "".join([
                 f"""<div class="nexus-spec-card">
                     <div class="nexus-spec-card-label">{c['name']}</div>
-                    <div class="nexus-spec-card-val" style="color: #C8F169;">{c['proficiency'].title()}</div>
+                    <div class="nexus-spec-card-val" style="color: #38BDF8;">{c['proficiency'].title()}</div>
                     <div style="font-size: 0.78rem; color: #A3A89C; margin-top: 4px;">{c.get('description', 'Verified in production workloads.')}</div>
                 </div>"""
                 for c in caps
@@ -1735,7 +1735,7 @@ print(response.json())"""
                     .encode(
                         x=alt.X("Date:N", sort=None, title="Effective Date"),
                         y=alt.Y("Price:Q", title=f"Price per 1M Tokens ({curr_info['code']} {sym})"),
-                        color=alt.Color("Type:N", scale=alt.Scale(domain=["Input / 1M", "Output / 1M"], range=["#C8F169", "#38BDF8"]), legend=alt.Legend(title=None, orient="top")),
+                        color=alt.Color("Type:N", scale=alt.Scale(domain=["Input / 1M", "Output / 1M"], range=["#22D3EE", "#A78BFA"]), legend=alt.Legend(title=None, orient="top")),
                         tooltip=["Date", "Type", "Price"],
                     )
                     .properties(height=230)
@@ -1755,7 +1755,7 @@ print(response.json())"""
                 <tr>
                     <td>{status_badge}</td>
                     <td style="color: #A3A89C; font-family: var(--font-mono);">{eff_date}</td>
-                    <td class="num" style="color: #C8F169; font-weight: 600;">{sym}{in_p:.4f}</td>
+                    <td class="num" style="color: #38BDF8; font-weight: 600;">{sym}{in_p:.4f}</td>
                     <td class="num">{sym}{out_p:.4f}</td>
                     <td class="num" style="color: #A3A89C; font-family: var(--font-mono);">{in_chg}</td>
                     <td class="num" style="color: #A3A89C; font-family: var(--font-mono);">{out_chg}</td>
@@ -1805,7 +1805,7 @@ print(response.json())"""
             b_chart = alt.Chart(df_br).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3).encode(
                 y=alt.Y('suite_name:N', sort='-x', title=None, axis=alt.Axis(labelColor='#CCCFC7', labelFontSize=12)),
                 x=alt.X('pct_score:Q', title='Score (% of Suite Max)', scale=alt.Scale(domain=[0, 100])),
-                color=alt.value('#C8F169'),
+                color=alt.value('#38BDF8'),
                 tooltip=[
                     alt.Tooltip('suite_name:N', title='Benchmark Suite'),
                     alt.Tooltip('display_score:N', title='Score'),
@@ -1824,7 +1824,7 @@ print(response.json())"""
                         {'<span class="nexus-badge badge-lime" style="font-size: 0.65rem; padding: 1px 6px;">Official API</span>' if b.get('is_official') else ''}
                     </div>
                     <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px;">
-                        <span class="nexus-spec-card-val" style="color: #C8F169;">{b['display_score']}</span>
+                        <span class="nexus-spec-card-val" style="color: #38BDF8;">{b['display_score']}</span>
                         <span class="nexus-badge badge-neutral" style="font-family: var(--font-mono); font-size: 0.76rem;">{b['rank_str']}</span>
                     </div>
                 </div>"""
@@ -1850,7 +1850,7 @@ print(response.json())"""
                 f"""<div class="nexus-spec-card">
                     <div class="nexus-spec-card-label">{w.get('task_name', 'Task')}</div>
                     <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px;">
-                        <span class="nexus-spec-card-val" style="color: #C8F169;">{float(w.get('suitability_score') or 0):.2f} / 1.00 ({int(float(w.get('suitability_score') or 0) * 100)}%)</span>
+                        <span class="nexus-spec-card-val" style="color: #38BDF8;">{float(w.get('suitability_score') or 0):.2f} / 1.00 ({int(float(w.get('suitability_score') or 0) * 100)}%)</span>
                         <span class="nexus-badge badge-neutral">{w.get('cost_efficiency_tier', 'Standard').title()}</span>
                     </div>
                     <div style="font-size: 0.78rem; color: #A3A89C; margin-top: 6px;">{w.get('notes', 'Verified for enterprise workloads.')}</div>
@@ -1872,7 +1872,7 @@ print(response.json())"""
                 stars_str = "★" * score + "☆" * (5 - score)
                 rev_rows_html += f"""
                 <tr>
-                    <td style="color: #C8F169; font-weight: 700; width: 110px;">{stars_str}</td>
+                    <td style="color: #38BDF8; font-weight: 700; width: 110px;">{stars_str}</td>
                     <td style="font-weight: 600; color: #EDEFE9; width: 200px;">{rev.get('title', '')}</td>
                     <td style="width: 150px; color: #A3A89C; font-size: 0.82rem;">{rev.get('reviewer_name', '')}</td>
                     <td style="color: #CCCFC7; line-height: 1.4;">{rev.get('review_text', '')}</td>
@@ -2055,7 +2055,7 @@ def page_matcher():
         sym = curr_info["symbol"]
         if matches:
             best_m = matches[0]
-            st.markdown(f"<span style='color: #C8F169; font-weight: 600;'>Optimal Match: {best_m['Model']}</span> <span class='nexus-badge badge-lime' style='margin-left: 8px;'>Best Value</span>", unsafe_allow_html=True)
+            st.markdown(f"<span style='color: #38BDF8; font-weight: 600;'>Optimal Match: {best_m['Model']}</span> <span class='nexus-badge badge-lime' style='margin-left: 8px;'>Best Value</span>", unsafe_allow_html=True)
             # Render Result Cards instead of a table
             for idx, m in enumerate(matches):
                 in_cost = m["Input / 1M"]
@@ -2091,7 +2091,7 @@ def page_matcher():
                             <span style="color: #EDEFE9; font-weight: 600;">{suit:.2f} / 1.00 ({suit_pct}%)</span>
                         </div>
                         <div style="background: #1C1F1A; border: 1px solid #242722; border-radius: 4px; height: 6px; width: 100%;">
-                            <div style="background: #C8F169; width: {suit_pct}%; height: 6px; border-radius: 4px;"></div>
+                            <div style="background: #38BDF8; width: {suit_pct}%; height: 6px; border-radius: 4px;"></div>
                         </div>
                     </div>
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
@@ -2118,7 +2118,7 @@ def page_matcher():
                 </div>
                 <div class="nexus-verdict-body">
                     <p style="margin-bottom: 6px;">
-                        <strong>Workload Alignment:</strong> For <strong>{task_needed}</strong>, <strong>{best_m['Model']}</strong> achieves the highest suitability score (<span style="color: #C8F169; font-weight: 700;">{suit:.2f} / 1.00 ({int(suit * 100)}%)</span>) while maintaining a unit cost of <span style="color: #C8F169; font-weight: 700; font-family: var(--font-mono);">{sym}{in_cost:.3f}/1M tokens</span>, staying well below your budget ceiling of {sym}{budget_cap:.2f}/1M.
+                        <strong>Workload Alignment:</strong> For <strong>{task_needed}</strong>, <strong>{best_m['Model']}</strong> achieves the highest suitability score (<span style="color: #38BDF8; font-weight: 700;">{suit:.2f} / 1.00 ({int(suit * 100)}%)</span>) while maintaining a unit cost of <span style="color: #38BDF8; font-weight: 700; font-family: var(--font-mono);">{sym}{in_cost:.3f}/1M tokens</span>, staying well below your budget ceiling of {sym}{budget_cap:.2f}/1M.
                     </p>
                     <p style="margin-bottom: 0; color: #A3A89C; font-size: 0.82rem;">
                         <strong>Operational Takeaway:</strong> With {m_ctx} context capacity, this model accommodates typical prompt payloads without truncation. Recommend provisioning via its dedicated API gateway endpoint with fallback routing enabled.
@@ -2217,7 +2217,7 @@ def page_reviews():
                 rev_rows_html += f"""
                 <tr>
                     <td style="font-weight: 600; color: #EDEFE9; width: 170px;">{rev.get('Model', '')}</td>
-                    <td style="color: #C8F169; font-weight: 700; width: 110px;">{stars_str}</td>
+                    <td style="color: #38BDF8; font-weight: 700; width: 110px;">{stars_str}</td>
                     <td style="width: 150px; color: #A3A89C; font-size: 0.82rem;">{rev.get('Reviewer', '')}</td>
                     <td style="font-weight: 500; color: #EDEFE9; width: 220px;">{rev.get('Title', '')}</td>
                     <td style="color: #CCCFC7; line-height: 1.4;">{rev.get('Observations', '')}</td>
@@ -2397,7 +2397,7 @@ def page_analytics():
                     <div class="nexus-insight-desc">{k['desc']}</div>
                     <div class="nexus-card-tooltip">
                         <div class="nexus-tooltip-hdr">TELEMETRY INSIGHT</div>
-                        <div class="nexus-tooltip-title">{k['label']}: <span style="color:#C8F169;">{k['val']}</span></div>
+                        <div class="nexus-tooltip-title">{k['label']}: <span style="color:#38BDF8;">{k['val']}</span></div>
                         <div class="nexus-tooltip-body">{k['desc']}. Calculated live across all active models matching the selected cohort criteria.</div>
                     </div>
                 </div>
@@ -2432,7 +2432,7 @@ def page_analytics():
             b_chart = alt.Chart(df_chart.head(20)).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3).encode(
                 y=alt.Y(f"{y_field}:N", sort="-x", title=None, axis=alt.Axis(labelColor="#CCCFC7", labelFontSize=12)),
                 x=alt.X(f"{x_field}:Q", title=rep_meta.get("title", x_field)),
-                color=alt.value("#C8F169"),
+                color=alt.Color(f"{y_field}:N", scale=alt.Scale(range=CHART_PALETTE), legend=None),
                 tooltip=[alt.Tooltip(c) for c in df_chart.columns]
             ).properties(height=max(280, min(500, len(df_chart[:20]) * 24)))
             st.altair_chart(apply_altair_dark_theme(b_chart), use_container_width=True)
@@ -2869,7 +2869,7 @@ def page_admin():
                     .encode(
                         x=alt.X("Searches:Q", title=""),
                         y=alt.Y("Keyword:N", sort="-x", title=""),
-                        color=alt.value("#C8F135"),
+                        color=alt.value("#38BDF8"),
                         tooltip=["Keyword", "Searches"],
                     )
                     .properties(height=350)
@@ -2907,7 +2907,7 @@ def page_admin():
             df_vol = df_vol.sort_values("Day")
             chart_vol = (
                 alt.Chart(df_vol)
-                .mark_line(point=True, strokeWidth=2, color="#C8F135")
+                .mark_line(point=True, strokeWidth=2, color="#22D3EE")
                 .encode(
                     x=alt.X("Day:T", title="Date"),
                     y=alt.Y("Searches:Q", title="Searches"),
@@ -3097,7 +3097,7 @@ def page_calculator():
             ),
             color=alt.condition(
                 alt.datum["_is_free"] == True,
-                alt.value("#C8F135"),
+                alt.value("#2DD4BF"),
                 alt.value("#38BDF8"),
             ),
             tooltip=["Model", "Provider", "Monthly Cost", "Yearly Cost"],
@@ -3105,7 +3105,7 @@ def page_calculator():
         .properties(height=max(320, len(chart_rows) * 28), title="Monthly Cost (cheapest 25)")
     )
     st.altair_chart(apply_altair_dark_theme(bar), use_container_width=True)
-    st.caption("🟢 Acid Lime = Free tier  ·  🔵 Blue = Paid")
+    st.caption("🩵 Mint Teal = Free tier  ·  💙 Electric Cyan = Paid")
 
     # ---- Full Table ----
     st.markdown("#### Full Results Table")
