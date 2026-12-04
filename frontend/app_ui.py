@@ -81,16 +81,17 @@ def _get_live_search_component():
         display: flex;
         align-items: center;
         width: 100%;
-        background: #131512;
-        border: 1px solid #2A2E27;
-        border-radius: 8px;
+        background: rgba(15, 20, 32, 0.84);
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(56, 189, 248, 0.24);
+        border-radius: 10px;
         padding: 0 10px 0 12px;
         box-sizing: border-box;
-        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        transition: border-color 0.18s ease, box-shadow 0.18s ease;
     }
     .nexus-live-search-wrap:focus-within {
-        border-color: #C8F169;
-        box-shadow: 0 0 0 1px rgba(200, 241, 105, 0.35);
+        border-color: #38BDF8;
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.30);
     }
     .nexus-live-search-icon {
         font-size: 0.9rem;
@@ -610,7 +611,7 @@ def page_directory():
             st.rerun()
 
     # Visible Filter Row (NO EXPANDER per spec)
-    f1, f2, f3, f4, f5 = st.columns([2.5, 2.2, 2.6, 2.0, 2.2])
+    f1, f2, f3, f4, f5 = st.columns([2.2, 2.0, 2.3, 1.8, 2.7])
     with f1:
         sel_labs = st.multiselect(
             "AI Lab / Vendor",
@@ -657,7 +658,7 @@ def page_directory():
         )
     with f5:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        v_c1, v_c2, v_c3 = st.columns([1, 1, 1.2])
+        v_c1, v_c2, v_c3 = st.columns([1, 1, 1])
         with v_c1:
             if st.button("Table", key="btn_view_table", use_container_width=True, type="primary" if st.session_state.view_mode == "Table" else "secondary"):
                 st.session_state.view_mode = "Table"
@@ -772,7 +773,7 @@ def page_directory():
         empty_title = f'No models match "{cur_q_str}"' if cur_q_str else "No models match these filters"
         btn_label = "Clear search" if cur_q_str else "Reset Filters"
         render_html(f"""
-        <div style="background: #131512; border: 1px solid #242722; border-radius: 8px; padding: 24px; text-align: center; margin-top: 14px;">
+        <div style="background: linear-gradient(160deg, rgba(18, 25, 42, 0.84), rgba(12, 16, 28, 0.88)); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 10px; padding: 24px; text-align: center; margin-top: 14px;">
             <div style="font-size: 1.1rem; font-weight: 600; color: #EDEFE9; margin-bottom: 6px;">{empty_title}</div>
             <div style="font-size: 0.86rem; color: #A3A89C; margin-bottom: 14px;">Try loosening your budget cap, lowering context requirements, or clearing your search prefix.</div>
         </div>
@@ -1066,7 +1067,7 @@ def page_compare():
             for m in cmp_res["models_data"]
         ])
         render_html(f"""
-        <div style="background: #131512; border: 1px solid #242722; border-radius: 8px; padding: 12px 16px;">
+        <div style="background: linear-gradient(160deg, rgba(18, 25, 42, 0.84), rgba(12, 16, 28, 0.88)); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.24); border-radius: 10px; padding: 12px 16px;">
             {spend_items}
             <div style="border-top: 1px solid #242722; padding-top: 5px; margin-top: 5px; font-size: 0.80rem; color: #C8F169;">
                 Cost Champion: <strong>{winners['cheapest']}</strong> ({sym}{winners['cheapest_cost']:,.2f}/mo)
@@ -1461,7 +1462,7 @@ def page_leaderboard():
             for idx, (b_name, b_info) in enumerate(BENCHMARK_DETAILS.items()):
                 with b_cols[idx % 2]:
                     render_html(f"""
-                    <div style="background: #131512; border: 1px solid #242722; border-radius: 6px; padding: 12px 14px; margin-bottom: 10px;">
+                    <div style="background: linear-gradient(160deg, rgba(18, 25, 42, 0.84), rgba(12, 16, 28, 0.88)); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.20); border-radius: 8px; padding: 12px 14px; margin-bottom: 10px;">
                         <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #C8F169; font-weight: 700;">{b_info['domain']}</div>
                         <div style="font-size: 0.95rem; font-weight: 700; color: #EDEFE9; margin-top: 1px;">{b_name}</div>
                         <div style="font-size: 0.80rem; color: #CCCFC7; margin-top: 6px; line-height: 1.4;">{b_info['description']}</div>
@@ -1641,7 +1642,7 @@ def page_profile():
 
     # Header Row
     render_html(f"""
-    <div style="background: #131512; border: 1px solid #242722; border-radius: 8px; padding: 18px 22px; margin-bottom: 20px;">
+    <div style="background: linear-gradient(135deg, rgba(56, 189, 248, 0.10) 0%, rgba(167, 139, 250, 0.08) 45%, rgba(14, 19, 32, 0.88) 100%); backdrop-filter: blur(12px); border: 1px solid rgba(56, 189, 248, 0.28); border-left: 4px solid #38BDF8; border-radius: 10px; padding: 18px 22px; margin-bottom: 20px; box-shadow: 0 8px 26px rgba(0,0,0,0.45);">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
             <div>
                 <div style="font-size: 1.35rem; font-weight: 700; color: #EDEFE9; letter-spacing: -0.02em;">{model_data.get('version_name', '')}</div>

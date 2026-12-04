@@ -61,39 +61,33 @@ THEME_CSS = """
     }
 
     /* Streamlit Global Container */
-    html, body, [class*="css"] {
+    html, body {
         font-family: var(--font-sans);
         color: var(--text-primary);
         background-color: var(--bg-main);
         font-size: 14.5px;
     }
 
-    .stApp {
+    .stApp,
+    [data-testid="stAppViewContainer"] {
         background:
-            radial-gradient(950px 520px at 88% -8%, rgba(56, 189, 248, 0.22), transparent 62%),
-            radial-gradient(820px 520px at -8% 12%, rgba(167, 139, 250, 0.18), transparent 62%),
-            radial-gradient(760px 480px at 92% 96%, rgba(244, 114, 182, 0.16), transparent 62%),
-            radial-gradient(700px 460px at 8% 92%, rgba(200, 241, 105, 0.14), transparent 62%),
-            linear-gradient(180deg, rgba(7, 10, 18, 0.58) 0%, rgba(9, 13, 24, 0.68) 100%)__BG_LAYER__;
-        background-color: #070A12;
-        background-attachment: fixed;
+            radial-gradient(950px 520px at 88% -6%, rgba(56, 189, 248, 0.24), transparent 62%),
+            radial-gradient(820px 520px at -6% 12%, rgba(167, 139, 250, 0.20), transparent 62%),
+            radial-gradient(760px 480px at 92% 96%, rgba(244, 114, 182, 0.18), transparent 62%),
+            radial-gradient(700px 460px at 8% 92%, rgba(200, 241, 105, 0.16), transparent 62%),
+            linear-gradient(180deg, rgba(7, 10, 18, 0.40) 0%, rgba(9, 13, 24, 0.54) 100%)__BG_LAYER__ !important;
+        background-color: #070A12 !important;
+        background-size: cover !important;
+        background-position: center center !important;
+        background-repeat: no-repeat !important;
+        background-attachment: fixed !important;
         color: var(--text-primary);
-        position: relative;
     }
 
-    /* Subtle breathing multi-color ambient aurora overlay */
-    .stApp::before {
-        content: "";
-        position: fixed;
-        inset: -10%;
-        pointer-events: none;
-        z-index: 0;
-        background:
-            radial-gradient(520px 360px at 18% 22%, rgba(56, 189, 248, 0.11), transparent 70%),
-            radial-gradient(480px 340px at 84% 30%, rgba(167, 139, 250, 0.10), transparent 70%),
-            radial-gradient(520px 340px at 76% 82%, rgba(200, 241, 105, 0.08), transparent 70%),
-            radial-gradient(440px 320px at 20% 80%, rgba(244, 114, 182, 0.08), transparent 70%);
-        animation: nexusAuroraDrift 14s ease-in-out infinite alternate;
+    /* Keep inner main section transparent so backdrop artwork shines cleanly */
+    [data-testid="stMain"],
+    section.main {
+        background: transparent !important;
     }
 
     /* Modern Top Navigation & Header */
@@ -146,21 +140,6 @@ THEME_CSS = """
     }
 
     /* Modern Keyframe Animations (GPU-accelerated, zero layout shift) */
-    @keyframes nexusAuroraDrift {
-        0% {
-            transform: translate3d(-1.5%, -1%, 0) scale(1);
-            opacity: 0.75;
-        }
-        50% {
-            transform: translate3d(1.5%, 1%, 0) scale(1.04);
-            opacity: 1;
-        }
-        100% {
-            transform: translate3d(-1%, 1.5%, 0) scale(1.01);
-            opacity: 0.82;
-        }
-    }
-
     @keyframes nexusFadeSlideUp {
         0% {
             opacity: 0;
@@ -306,8 +285,9 @@ THEME_CSS = """
         border-radius: 8px !important;
         color: #060911 !important;
         font-weight: 700 !important;
-        font-size: 0.88rem !important;
-        padding: 0.45rem 1.1rem !important;
+        font-size: 0.85rem !important;
+        padding: 0.42rem 0.65rem !important;
+        white-space: nowrap !important;
         box-shadow: 0 4px 14px rgba(56, 189, 248, 0.18) !important;
         transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
     }
@@ -331,8 +311,9 @@ THEME_CSS = """
         border-radius: 8px !important;
         color: #E2E8F0 !important;
         font-weight: 500 !important;
-        font-size: 0.86rem !important;
-        padding: 0.45rem 1rem !important;
+        font-size: 0.82rem !important;
+        padding: 0.42rem 0.50rem !important;
+        white-space: nowrap !important;
         transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
     }
 
