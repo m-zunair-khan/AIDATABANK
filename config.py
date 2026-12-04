@@ -50,6 +50,10 @@ class Settings:
         "for searching, evaluating, comparing, and benchmarking AI models."
     )
     
+    # Optional server-side Gemini API integration (never exposed in frontend)
+    GEMINI_API_KEY: str = _get_setting("GEMINI_API_KEY", "")
+    GEMINI_MODEL: str = _get_setting("GEMINI_MODEL", "gemini-2.5-flash")
+
     # DSA configurations
     CACHE_CAPACITY: int = 128
     CACHE_TTL: int = 300  # 5 minutes

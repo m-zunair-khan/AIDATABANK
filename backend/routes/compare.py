@@ -7,10 +7,21 @@ Demonstrates:
 - Stored Procedures: sp_compare_models, sp_recommend_model
 """
 from fastapi import APIRouter, HTTPException, Query, Header
+from pydantic import BaseModel, Field
 from typing import Optional, List
 from db import execute_query, call_procedure
+from backend.services.requirement_interpreter import (
+    InterpretedRequirements,
+    interpret_natural_language,
+)
+import backend.data_layer as data
 
 router = APIRouter(prefix="/api/compare", tags=["Compare & Recommend"])
+
+
+class DiscoverInterpretRequest(BaseModel):
+    prompt: str = Field(..., min_length=3, max_length=2000)
+    currency: str = "USD ($)"
 
 
 @router.get("/")
@@ -116,3 +127,30 @@ def compare_with_procedure(version_id_1: int, version_id_2: int):
         "model_2_id": version_id_2,
         "procedure_result_sets": results,
     }
+
+
+@router.post("/interpret", response_model=InterpretedRequirements)
+def interpret_requirements_endpoint(payload: DiscoverInterpretRequest):
+    """Interpret natural-language user needs into validated structured requirements."""
+    try:
+        return interpret_natural_language(payload.prompt, payload.currency)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/discover")
+def discover_models_endpoint(reqs: InterpretedRequirements):
+    """Discover and explain suitable database models for validated structured requirements."""
+    return data.discover_models(
+        intended_task=reqs.intended_task,
+        budget_currency=reqs.budget_currency,
+        monthly_budget=reqs.monthly_budget,
+        max_price_per_1m=reqs.max_price_per_1m,
+        min_context_tokens=reqs.min_context_tokens,
+        required_capabilities=reqs.required_capabilities,
+        reasoning_required=reqs.reasoning_required,
+        priority=reqs.priority,
+        daily_requests=reqs.expected_daily_requests,
+        avg_input_tokens=reqs.avg_input_tokens,
+        avg_output_tokens=reqs.avg_output_tokens,
+    )

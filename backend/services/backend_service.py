@@ -157,17 +157,19 @@ class BackendService:
     def get_all_benchmark_suites() -> List[Dict[str, Any]]:
         """Retrieves all benchmark evaluation suites."""
         return db.execute_query("""
-            SELECT benchmark_id, name, category, description, max_score
+            SELECT benchmark_id, name, full_name, category, description, max_score, source_url
             FROM benchmarks
             ORDER BY name
         """)
 
     @staticmethod
-    def get_leaderboard_for_suite(benchmark_id: int) -> List[Dict[str, Any]]:
+    def get_leaderboard_for_suite(benchmark_id: int, limit: int = 25) -> List[Dict[str, Any]]:
         """Fetches leaderboard rankings for a given benchmark suite."""
-        return db.execute_query("""
+        limit_clause = f"LIMIT {int(limit)}" if limit and limit > 0 else ""
+        return db.execute_query(f"""
             SELECT mv.version_id, mv.version_name, p.name AS provider_name, p.headquarters_country,
-                   bs.score, b.max_score, bs.source,
+                   mv.supports_reasoning, mv.supports_tool_use, mv.input_modalities,
+                   bs.score, b.max_score, bs.source, bs.evaluated_date,
                    ROUND((bs.score / NULLIF(b.max_score, 0)) * 100, 2) AS pct_score,
                    ph.input_price_per_1m_tokens AS price_per_1m,
                    ph.input_price_per_1m_tokens, ph.output_price_per_1m_tokens,
@@ -186,17 +188,20 @@ class BackendService:
             )
             WHERE bs.benchmark_id = %s
             ORDER BY bs.score DESC
-            LIMIT 25
+            {limit_clause}
         """, (benchmark_id,))
 
     @staticmethod
     def get_model_deep_profile(version_id: int) -> Optional[Dict[str, Any]]:
-        """Retrieves full details for a single model profile."""
+        """Retrieves full details for a single model profile including real ratings and incident counts."""
         return db.execute_query("""
             SELECT mv.*, mf.name AS family_name, mf.is_open_source, mf.github_url,
                    p.name AS provider_name, p.headquarters_country, p.website AS provider_website,
                    p.description AS provider_desc,
-                   ph.input_price_per_1m_tokens, ph.output_price_per_1m_tokens
+                   ph.input_price_per_1m_tokens, ph.output_price_per_1m_tokens,
+                   COALESCE((SELECT AVG(rating) FROM user_reviews WHERE version_id = mv.version_id AND is_approved = 1), 0) AS avg_rating,
+                   COALESCE((SELECT COUNT(*) FROM user_reviews WHERE version_id = mv.version_id AND is_approved = 1), 0) AS review_count,
+                   COALESCE((SELECT COUNT(*) FROM error_reports WHERE version_id = mv.version_id), 0) AS incident_count
             FROM model_versions mv
             JOIN model_families mf ON mv.family_id = mf.family_id
             JOIN providers p ON mf.provider_id = p.provider_id
@@ -334,6 +339,19 @@ class BackendService:
             WHERE uc.name = %s
         """, (use_case,)) or []
         return {int(r["version_id"]): str(r["notes"]) for r in rows if r.get("version_id") and r.get("notes")}
+
+    @staticmethod
+    def get_pricing_history_all() -> List[Dict[str, Any]]:
+        """Fetches chronological pricing snapshots joined with model and provider names."""
+        return db.execute_query("""
+            SELECT ph.pricing_id, ph.version_id, mv.version_name, p.name AS provider_name,
+                   ph.input_price_per_1m_tokens, ph.output_price_per_1m_tokens, ph.effective_date
+            FROM pricing_history ph
+            JOIN model_versions mv ON ph.version_id = mv.version_id
+            JOIN model_families mf ON mv.family_id = mf.family_id
+            JOIN providers p ON mf.provider_id = p.provider_id
+            ORDER BY ph.version_id, ph.effective_date ASC, ph.pricing_id ASC
+        """) or []
 
     @staticmethod
     def get_all_community_reviews() -> List[Dict[str, Any]]:

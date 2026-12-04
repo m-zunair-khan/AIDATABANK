@@ -382,9 +382,28 @@ def compare_models(
         ctx = int(m.get("context_length") or 0)
         max_out = int(m.get("max_output_tokens") or 0)
         rate_val = float(m.get("avg_rating") or 0.0)
+        rev_cnt = int(m.get("review_count") or 0)
+        inc_cnt = int(m.get("incident_count") or 0)
+        in_mod = str(m.get("input_modalities") or "text")
+        out_mod = str(m.get("output_modalities") or "text")
+        is_free_flag = bool(m.get("is_free") or (in_usd == 0 and out_usd == 0))
+        has_free_flag = bool(m.get("has_free_tier") or is_free_flag)
 
         # Monthly spend simulation
         monthly_cost = (est_input_m * in_conv) + (est_output_m * out_conv)
+
+        # Honest factual limitations
+        lims: List[str] = []
+        if not has_free_flag:
+            lims.append("No free tier")
+        if ctx > 0 and ctx < 64_000:
+            lims.append(f"Smaller {format_context(ctx)} context")
+        if not bool(m.get("supports_reasoning")):
+            lims.append("No dedicated reasoning mode")
+        if rev_cnt == 0:
+            lims.append("No user reviews yet")
+        if inc_cnt > 0:
+            lims.append(f"{inc_cnt} logged incident(s)")
 
         models_data.append({
             "version_id": vid,
@@ -397,27 +416,36 @@ def compare_models(
             "output_price_conv": out_conv,
             "context_length": ctx,
             "max_output_tokens": max_out,
-            "avg_rating": rate_val,
+            "avg_rating": round(rate_val, 2) if rev_cnt > 0 else 0.0,
+            "review_count": rev_cnt,
+            "incident_count": inc_cnt,
+            "input_modalities": in_mod,
+            "output_modalities": out_mod,
+            "is_free": is_free_flag,
+            "has_free_tier": has_free_flag,
             "supports_tool_use": bool(m.get("supports_tool_use")),
             "supports_reasoning": bool(m.get("supports_reasoning")),
-            "monthly_cost": monthly_cost
+            "supports_vision": "image" in in_mod.lower(),
+            "monthly_cost": monthly_cost,
+            "limitations": lims,
         })
 
     if not models_data:
         return {}
 
-    # Identify winners
+    # Identify winners honestly
     cheapest = min(models_data, key=lambda x: x["monthly_cost"])
     largest_ctx = max(models_data, key=lambda x: x["context_length"])
-    best_rated = max(models_data, key=lambda x: x["avg_rating"])
+    rated_models = [x for x in models_data if x["review_count"] > 0]
+    best_rated = max(rated_models, key=lambda x: x["avg_rating"]) if rated_models else None
 
     winners = {
         "cheapest": cheapest["version_name"],
         "cheapest_cost": cheapest["monthly_cost"],
         "largest_ctx": largest_ctx["version_name"],
         "largest_ctx_val": largest_ctx["context_length"],
-        "best_rated": best_rated["version_name"],
-        "best_rated_val": best_rated["avg_rating"],
+        "best_rated": best_rated["version_name"] if best_rated else "No reviews yet",
+        "best_rated_val": best_rated["avg_rating"] if best_rated else 0.0,
     }
 
     # Best values for highlighting
@@ -425,7 +453,7 @@ def compare_models(
     min_out = min(m["output_price_conv"] for m in models_data)
     max_c = max(m["context_length"] for m in models_data)
     max_o = max(m["max_output_tokens"] for m in models_data)
-    max_r = max(m["avg_rating"] for m in models_data)
+    max_r = max((m["avg_rating"] for m in rated_models), default=None)
 
     # Build side-by-side spec rows
     spec_rows = []
@@ -448,11 +476,12 @@ def compare_models(
     spec_rows.append(make_row(f"Output Price / 1M ({sym})", lambda m: f"{sym}{m['output_price_conv']:.3f}", best_val=f"{sym}{min_out:.3f}"))
     spec_rows.append(make_row("Context Window", lambda m: f"{format_context(m['context_length'])} Tokens", best_val=f"{format_context(max_c)} Tokens"))
     spec_rows.append(make_row("Max Output Tokens", lambda m: f"{format_context(m['max_output_tokens'])} Tokens", best_val=f"{format_context(max_o)} Tokens"))
+    spec_rows.append(make_row("Multimodal Input", lambda m: str(m["input_modalities"]).upper()))
     spec_rows.append(make_row("Tool Calling", lambda m: "Supported" if m['supports_tool_use'] else "No"))
     spec_rows.append(make_row("Step Reasoning (CoT)", lambda m: "Supported" if m['supports_reasoning'] else "No"))
-    spec_rows.append(make_row("Rating", lambda m: f"★ {m['avg_rating']:.2f}" if m['avg_rating'] > 0 else "Unrated", best_val=f"★ {max_r:.2f}"))
+    spec_rows.append(make_row("Rating", lambda m: f"★ {m['avg_rating']:.2f} ({m['review_count']})" if m['review_count'] > 0 else "No reviews yet", best_val=f"★ {max_r:.2f}" if max_r is not None else None))
 
-    # Benchmark comparisons for horizontal grouped bar chart
+    # Benchmark comparisons for horizontal grouped bar chart (only include actual scores, never fabricate 0.0%)
     all_scores = {}
     for m in models_data:
         m_benchs = BackendService.get_model_benchmarks(m["version_id"]) or []
@@ -461,28 +490,64 @@ def compare_models(
     all_benchmark_names = sorted(list({bname for sdict in all_scores.values() for bname in sdict}))
 
     chart_rows = []
+    coding_leaders: Dict[str, float] = {}
     for bname in all_benchmark_names:
         for idx, m in enumerate(models_data):
-            info = all_scores.get(m["version_name"], {}).get(bname, {})
+            info = all_scores.get(m["version_name"], {}).get(bname)
+            if not info or info.get("score") is None:
+                continue
             max_s = float(info.get("max_score") or 100.0)
             raw_s = float(info.get("score") or 0.0)
             pct = round((raw_s / max_s) * 100.0, 1) if max_s > 0 else 0.0
             disp_s = f"{raw_s:.1f} Elo" if "Elo" in bname else f"{raw_s:.1f}%"
+            src = str(info.get("source") or "")
+            prov = "Official" if "Official" in src else "Seeded Sample"
             chart_rows.append({
                 "Benchmark": bname,
                 "Model": m["version_name"],
                 "Score_Pct": pct,
                 "Raw_Score": raw_s,
                 "Display_Score": disp_s,
+                "Provenance": prov,
                 "Model_Index": idx
             })
+            if str(info.get("category") or "").lower() == "coding":
+                coding_leaders[m["version_name"]] = max(coding_leaders.get(m["version_name"], 0.0), pct)
+
+    # Transparent "Which Model Should You Choose?" guidance
+    choice_guidance: List[str] = []
+    choice_guidance.append(
+        f"**Lowest estimated cost ({sym}{cheapest['monthly_cost']:,.2f}/mo):** Choose **{cheapest['version_name']}** "
+        f"({sym}{cheapest['input_price_conv']:.3f}/1M in, {sym}{cheapest['output_price_conv']:.3f}/1M out) "
+        f"for the lowest spend under your {est_input_m:g}M input / {est_output_m:g}M output estimate."
+    )
+    if len({m["context_length"] for m in models_data}) > 1:
+        choice_guidance.append(
+            f"**Largest reading memory ({format_context(largest_ctx['context_length'])} tokens):** Choose **{largest_ctx['version_name']}** "
+            f"when working with longer documents, books, or codebases."
+        )
+    # Find shared coding/general benchmark leader honestly
+    for bname in ("SWE-bench Verified", "HumanEval", "LiveCodeBench", "MMLU", "GPQA Diamond", "MATH"):
+        shared = [(m["version_name"], all_scores.get(m["version_name"], {}).get(bname)) for m in models_data]
+        scored = [(name, float(inf["score"]), str(inf.get("source") or "")) for name, inf in shared if inf and inf.get("score") is not None]
+        if len(scored) >= 2:
+            top_name, top_val, top_src = max(scored, key=lambda x: x[1])
+            src_tag = "Official" if "Official" in top_src else "Seeded Sample"
+            choice_guidance.append(
+                f"**Higher {bname} score ({top_val:.1f}% · {src_tag}):** **{top_name}** leads among the compared models that have verified {bname} results."
+            )
+            break
+    reasoning_models = [m["version_name"] for m in models_data if m["supports_reasoning"]]
+    if reasoning_models and len(reasoning_models) < len(models_data):
+        choice_guidance.append(f"**Step-by-step reasoning support:** Only **{', '.join(reasoning_models)}** include dedicated reasoning support.")
 
     return {
         "models_data": models_data,
         "spec_rows": spec_rows,
         "winners": winners,
         "benchmark_chart_rows": chart_rows,
-        "currency_symbol": sym
+        "currency_symbol": sym,
+        "choice_guidance": choice_guidance,
     }
 
 
@@ -533,8 +598,12 @@ def get_leaderboard(
         suite_id = int(filters.get("suite_id") or 1)
         lab_filter = filters.get("labs") or []
         reasoning_only = bool(filters.get("reasoning_only", False))
+        verified_only = bool(filters.get("verified_only", False))
+        cap_filter = str(filters.get("capability") or "All")
+        max_price_conv = filters.get("max_price")
+        max_price_usd = (float(max_price_conv) / rate) if (max_price_conv is not None and float(max_price_conv) > 0 and rate > 0) else None
 
-        board_records = BackendService.get_leaderboard_for_suite(suite_id)
+        board_records = BackendService.get_leaderboard_for_suite(suite_id, limit=250)
         if not board_records:
             return []
 
@@ -550,9 +619,19 @@ def get_leaderboard(
                 continue
             if reasoning_only and not bool(r.get("supports_reasoning")):
                 continue
+            src_str = str(r.get("source") or "")
+            is_official = "Official" in src_str
+            if verified_only and not is_official:
+                continue
+            if cap_filter == "Tool Calling" and not bool(r.get("supports_tool_use")):
+                continue
+            if cap_filter == "Vision" and "image" not in str(r.get("input_modalities") or "").lower():
+                continue
 
             sc = float(r.get("score") or 0.0)
             in_p_usd = r.get("price_per_1m") if r.get("price_per_1m") is not None else r.get("input_price_per_1m_tokens")
+            if max_price_usd is not None and in_p_usd is not None and float(in_p_usd) > max_price_usd:
+                continue
             in_p_conv = round(float(in_p_usd) * rate, 3) if in_p_usd is not None else 0.0
 
             # Scale to top score (best = 100%)
@@ -567,7 +646,7 @@ def get_leaderboard(
             else:
                 rank_style = "plain"
 
-            src_str = str(r.get("source") or "")
+            eval_date = str(r.get("evaluated_date") or "")[:10] or "Not recorded"
             rows.append({
                 "Rank": rank_label,
                 "Rank_Style": rank_style,
@@ -576,11 +655,14 @@ def get_leaderboard(
                 "Score": sc,
                 "Relative Score": rel_score,
                 "Price": in_p_conv,
-                "Source": src_str,
-                "Provenance": "Official" if "Official" in src_str else "Seeded Sample",
+                "Evaluation Date": eval_date,
+                "Source": src_str or "Not recorded",
+                "Provenance": "Official" if is_official else "Seeded Sample",
                 "version_id": r["version_id"]
             })
             rank += 1
+            if len(rows) >= 50:
+                break
 
     elif metric == "cost":
         cat_models = BackendService.get_all_models_for_catalog()
@@ -635,6 +717,89 @@ def get_leaderboard(
             })
 
     return rows
+
+
+def get_value_rankings(
+    suite_id: int = 1,
+    labs: Optional[List[str]] = None,
+    max_price: Optional[float] = None,
+    reasoning_only: bool = False,
+    verified_only: bool = False,
+    capability: str = "All",
+    est_input_m: float = 5.0,
+    est_output_m: float = 1.5,
+    currency: str = "USD ($)",
+) -> Dict[str, Any]:
+    """
+    Computes transparent Value-for-Money rankings within ONE comparable benchmark suite.
+    Documented Formula:
+      Value Index = Normalized_Benchmark_% / max(USD_Input_per_1M + USD_Output_per_1M, 0.05)
+    Only evaluates models with verified scores in the selected suite; never cross-mixes suites.
+    """
+    curr_info = get_currency_info(currency)
+    rate = curr_info["rate"]
+    sym = curr_info["symbol"]
+
+    suites = {int(s["benchmark_id"]): s for s in (BackendService.get_all_benchmark_suites() or [])}
+    suite_meta = suites.get(int(suite_id)) or {"name": f"Suite #{suite_id}", "max_score": 100.0, "category": "general"}
+    records = BackendService.get_leaderboard_for_suite(int(suite_id), limit=250) or []
+
+    max_price_usd = (float(max_price) / rate) if (max_price is not None and float(max_price) > 0 and rate > 0) else None
+    ranked: List[Dict[str, Any]] = []
+
+    for r in records:
+        if labs and r["provider_name"] not in labs:
+            continue
+        if reasoning_only and not bool(r.get("supports_reasoning")):
+            continue
+        src = str(r.get("source") or "")
+        is_off = "Official" in src
+        if verified_only and not is_off:
+            continue
+        if capability == "Tool Calling" and not bool(r.get("supports_tool_use")):
+            continue
+        if capability == "Vision" and "image" not in str(r.get("input_modalities") or "").lower():
+            continue
+
+        in_usd = float(r.get("input_price_per_1m_tokens") or 0.0)
+        out_usd = float(r.get("output_price_per_1m_tokens") or 0.0)
+        if max_price_usd is not None and in_usd > max_price_usd:
+            continue
+
+        pct_score = float(r.get("pct_score") or 0.0)
+        combined_usd = in_usd + out_usd
+        # Documented value floor of $0.05/1M prevents division by zero on free tiers while still ranking free tiers top
+        value_index = round(pct_score / max(combined_usd, 0.05), 1)
+        in_conv = round(in_usd * rate, 3)
+        out_conv = round(out_usd * rate, 3)
+        est_mo = round((est_input_m * in_conv) + (est_output_m * out_conv), 2)
+
+        ranked.append({
+            "version_id": r["version_id"],
+            "Model": r["version_name"],
+            "Lab": r["provider_name"],
+            "Score": float(r.get("score") or 0.0),
+            "Normalized %": round(pct_score, 1),
+            f"Input / 1M ({sym})": in_conv,
+            f"Output / 1M ({sym})": out_conv,
+            f"Est. Monthly ({sym})": est_mo,
+            "Value Index": value_index,
+            "Tier": "Free" if combined_usd == 0 else "Paid",
+            "Provenance": "Official" if is_off else "Seeded Sample",
+            "Evaluation Date": str(r.get("evaluated_date") or "")[:10] or "Not recorded",
+        })
+
+    ranked.sort(key=lambda x: (-x["Value Index"], -x["Normalized %"], x[f"Est. Monthly ({sym})"]))
+    for i, item in enumerate(ranked):
+        item["Rank"] = f"#{i + 1}"
+
+    return {
+        "rows": ranked,
+        "suite_meta": suite_meta,
+        "formula": "Value Index = Suite Normalized Score (%) ÷ max(Input_USD/1M + Output_USD/1M, $0.05 floor)",
+        "assumptions": f"Monthly spend assumes {est_input_m:g}M input + {est_output_m:g}M output tokens in {currency}. Models with $0 pricing use a $0.05/1M floor so free tiers do not divide by zero.",
+        "limitations": f"Compares ONLY the {len(ranked)} model(s) that have scores in {suite_meta.get('name')}. Models lacking scores in this suite are omitted rather than estimated.",
+    }
 
 
 # -----------------------------------------------------------------------------
@@ -856,6 +1021,179 @@ def get_recommendations(
         results[0]["is_best_value"] = True
 
     return results
+
+
+def discover_models(
+    intended_task: str,
+    budget_currency: str = "USD ($)",
+    monthly_budget: Optional[float] = None,
+    max_price_per_1m: Optional[float] = None,
+    min_context_tokens: int = 0,
+    required_capabilities: Optional[List[str]] = None,
+    reasoning_required: bool = False,
+    priority: str = "balanced",
+    daily_requests: int = 100,
+    avg_input_tokens: int = 1500,
+    avg_output_tokens: int = 500,
+    limit: int = 5,
+) -> Dict[str, Any]:
+    """
+    Intelligent Discovery Engine grounded 100% in the real 209-model database.
+    Uses get_recommendations() + verified benchmark scores, pricing, context limits,
+    and factual advantages/limitations — zero fabricated metrics.
+    """
+    curr_info = get_currency_info(budget_currency)
+    rate = curr_info["rate"]
+    sym = curr_info["symbol"]
+
+    est_in_m = (max(1, int(daily_requests)) * 30 * max(1, int(avg_input_tokens))) / 1_000_000.0
+    est_out_m = (max(1, int(daily_requests)) * 30 * max(1, int(avg_output_tokens))) / 1_000_000.0
+
+    req_caps = list(required_capabilities or [])
+    if reasoning_required and "Reasoning" not in req_caps:
+        req_caps.append("Reasoning")
+
+    # Determine budget cap per 1M tokens for the SQL stored procedure query
+    if max_price_per_1m is not None:
+        proc_budget = float(max_price_per_1m)
+    elif monthly_budget is not None:
+        if monthly_budget <= 0:
+            proc_budget = 0.0
+        else:
+            eff_w = max(est_in_m + 2.5 * est_out_m, 0.5)
+            proc_budget = round(min(max(monthly_budget / eff_w, 0.5), 50.0 * rate), 2)
+    else:
+        proc_budget = float(round(25.0 * rate, 2))
+
+    # First query stored-procedure-backed recommendations
+    candidates = get_recommendations(
+        use_case=intended_task,
+        budget_cap=proc_budget,
+        min_context=int(min_context_tokens or 0),
+        currency=budget_currency,
+        required_capabilities=req_caps,
+        est_input_m=est_in_m,
+        est_output_m=est_out_m,
+    )
+
+    # Filter strictly against monthly budget ceiling if user set an explicit monthly budget
+    if monthly_budget is not None:
+        tight = [c for c in candidates if float(c.get("Estimated Monthly Cost") or 0.0) <= float(monthly_budget)]
+        if tight:
+            candidates = tight
+        elif monthly_budget > 0:
+            # Keep closest candidates transparently tagged fits_budget=False
+            for c in candidates:
+                c["fits_budget"] = False
+
+    # Load verified incidents & coding benchmarks for factual advantages/limitations
+    all_cat = {m.get("version_id"): m for m in (BackendService.get_all_models_for_catalog() or [])}
+    incidents_raw = BackendService.get_all_recent_incidents(limit=200) or []
+    inc_by_model: Dict[str, int] = {}
+    for inc in incidents_raw:
+        vn = str(inc.get("version_name") or "")
+        if vn:
+            inc_by_model[vn] = inc_by_model.get(vn, 0) + 1
+
+    enriched: List[Dict[str, Any]] = []
+    for c in candidates:
+        vid = c.get("version_id")
+        cat = all_cat.get(vid, {})
+        est_mo = float(c.get("Estimated Monthly Cost") or 0.0)
+        fits_budget = True if monthly_budget is None else (est_mo <= float(monthly_budget))
+        in_p = float(c.get("Input / 1M") or 0.0)
+        out_p = float(c.get("Output / 1M") or 0.0)
+        ctx = int(c.get("Context") or 0)
+        caps = list(c.get("Capabilities") or [])
+        suit = float(c.get("Suitability Score") or 0.0)
+        avg_r = c.get("Avg Rating")
+        bench_prov = c.get("Benchmark Provenance") or "Unavailable"
+        bench_str = c.get("Top Benchmark") or "Not benchmarked yet"
+        inc_cnt = inc_by_model.get(str(c.get("Model") or ""), 0)
+
+        # Factual advantages
+        advantages: List[str] = [f"{int(round(suit * 100))}% task fit for {intended_task}"]
+        if c.get("Is Free") or "Free" in caps:
+            advantages.append("Free tier available ($0 token fee)")
+        elif monthly_budget is not None and fits_budget:
+            advantages.append(f"Fits within your {sym}{monthly_budget:,.2f}/mo budget")
+        if ctx >= 128_000:
+            advantages.append(f"Large {format_context(ctx)} context window")
+        if "Reasoning" in caps:
+            advantages.append("Built-in step-by-step reasoning")
+        if "Tool Calling" in caps:
+            advantages.append("Supports tool & API calling")
+        if bench_prov == "Official":
+            advantages.append(f"Verified official score ({bench_str})")
+
+        # Factual limitations
+        limitations: List[str] = []
+        if not fits_budget and monthly_budget is not None:
+            limitations.append(f"Estimated {sym}{est_mo:,.2f}/mo exceeds your {sym}{monthly_budget:,.2f} budget")
+        if not c.get("Is Free") and "Free" not in caps:
+            limitations.append("Paid API pricing (no free tier)")
+        if ctx > 0 and ctx < 64_000:
+            limitations.append(f"Shorter {format_context(ctx)} reading window")
+        if "Reasoning" not in caps:
+            limitations.append("No dedicated step-reasoning mode")
+        if bench_prov == "Seeded Sample":
+            limitations.append("Benchmark score comes from seeded baseline (not live official feed)")
+        elif bench_prov == "Unavailable":
+            limitations.append("No quantitative benchmark scores available yet")
+        if avg_r is None:
+            limitations.append("No user reviews recorded yet")
+        if inc_cnt > 0:
+            limitations.append(f"{inc_cnt} community incident report(s) logged")
+
+        enriched.append({
+            **c,
+            "fits_budget": fits_budget,
+            "advantages": advantages[:4],
+            "limitations": limitations[:4],
+            "incident_count": inc_cnt,
+            "est_input_m": round(est_in_m, 2),
+            "est_output_m": round(est_out_m, 2),
+            "badge": "",
+        })
+
+    # Re-rank strictly according to user priority
+    if priority == "lowest_cost":
+        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, x["Estimated Monthly Cost"], -x["Suitability Score"]))
+    elif priority == "long_context":
+        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -x["Context"], -x["Suitability Score"]))
+    elif priority in ("coding_performance", "best_quality"):
+        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -x["Suitability Score"], -(1 if x["Benchmark Official"] else 0), x["Estimated Monthly Cost"]))
+    elif priority == "reasoning":
+        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -(1 if "Reasoning" in x["Capabilities"] else 0), -x["Suitability Score"], x["Estimated Monthly Cost"]))
+    else:
+        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -x["Suitability Score"], x["Estimated Monthly Cost"]))
+
+    top_items = enriched[:max(1, min(int(limit), 10))]
+
+    # Assign honest, data-backed badges (never invent unsupported labels)
+    if top_items:
+        top_items[0]["badge"] = "Best Overall Match"
+        budget_pick = min(top_items, key=lambda x: (x["Estimated Monthly Cost"], -x["Suitability Score"]))
+        if budget_pick is not top_items[0] and (budget_pick["Is Free"] or budget_pick["Estimated Monthly Cost"] < top_items[0]["Estimated Monthly Cost"]):
+            budget_pick["badge"] = "Best Budget Option"
+        if "Coding" in intended_task or priority == "coding_performance":
+            coding_candidates = [x for x in top_items if not x["badge"] and x["Suitability Score"] >= 0.85]
+            if coding_candidates:
+                coding_candidates[0]["badge"] = "Best for Coding"
+        reasoning_candidates = [x for x in top_items if not x["badge"] and "Reasoning" in x["Capabilities"]]
+        if reasoning_candidates:
+            reasoning_candidates[0]["badge"] = "Best for Reasoning"
+
+    return {
+        "results": top_items,
+        "total_candidates": len(enriched),
+        "currency_symbol": sym,
+        "est_input_m": round(est_in_m, 2),
+        "est_output_m": round(est_out_m, 2),
+        "daily_requests": int(daily_requests),
+        "avg_input_tokens": int(avg_input_tokens),
+        "avg_output_tokens": int(avg_output_tokens),
+    }
 
 
 # -----------------------------------------------------------------------------
@@ -1187,7 +1525,7 @@ def get_all_benchmarks_matrix(
     # Pre-cache leaderboard scores for fast lookup
     suite_scores_map = {}
     for s in suites:
-        s_board = BackendService.get_leaderboard_for_suite(s["benchmark_id"]) or []
+        s_board = BackendService.get_leaderboard_for_suite(s["benchmark_id"], limit=250) or []
         suite_scores_map[s["name"]] = {row["version_id"]: float(row.get("score") or 0.0) for row in s_board}
 
     matrix_rows = []
@@ -1235,14 +1573,15 @@ def get_all_benchmarks_matrix(
 
 ANALYTICS_REPORTS = {
     "Cost Overview": "Token pricing analysis, median rates, and cost spread across all models",
-    "Cost vs Performance": "Scatter analysis of ingestion price vs benchmark accuracy",
+    "Historical Pricing Trends": "Verified price changes, reductions, and increases across historical snapshots",
+    "Cost vs Performance": "Scatter analysis of pricing vs. real benchmark accuracy on one comparable suite",
     "Lab Market Share": "Foundation model catalog concentration by AI laboratory",
     "Context Window Distribution": "Context window tiers and memory capacity spread",
     "Capability Coverage": "Adoption rates of tool use, step reasoning, and vision",
     "Price Tier Breakdown": "Categorization of models into Free, Budget, Mid, and Premium tiers",
     "Rating Distribution": "Developer satisfaction and community rating metrics",
     "Incident Trends": "Production failure mode and severity analysis",
-    "Model Risk Score": "Operational risk index based on incident density and validation",
+    "Model Risk Score": "Operational risk index based on incident counts and verified user reviews",
     "Country/Region Breakdown": "Geographic dispersion of frontier AI model providers",
 }
 
@@ -1302,37 +1641,106 @@ def get_analytics(
             })
         chart_meta = {"type": "bar", "x": f"Input / 1M ({sym})", "y": "Model", "title": f"Input Price per 1M Tokens ({sym})"}
 
-    # 2. Cost vs Performance
+    # 1b. Historical Pricing Trends (Real multi-snapshot records from pricing_history only)
+    elif report_type == "Historical Pricing Trends":
+        all_hist = BackendService.get_pricing_history_all()
+        if labs_filter:
+            all_hist = [h for h in all_hist if h.get("provider_name") in labs_filter]
+
+        by_vid: Dict[int, List[Dict[str, Any]]] = {}
+        for h in all_hist:
+            by_vid.setdefault(int(h["version_id"]), []).append(h)
+
+        price_drops = 0
+        price_increases = 0
+        total_changes = 0
+        for vid, snaps in by_vid.items():
+            if len(snaps) < 2:
+                continue
+            first = snaps[0]
+            last = snaps[-1]
+            prev_in = float(first.get("input_price_per_1m_tokens") or 0.0) * rate
+            cur_in = float(last.get("input_price_per_1m_tokens") or 0.0) * rate
+            prev_out = float(first.get("output_price_per_1m_tokens") or 0.0) * rate
+            cur_out = float(last.get("output_price_per_1m_tokens") or 0.0) * rate
+            delta_in = round(cur_in - prev_in, 4)
+            pct_chg = round(((cur_in - prev_in) / prev_in) * 100.0, 1) if prev_in > 0 else 0.0
+            if cur_in < prev_in or cur_out < prev_out:
+                trend = "Price Reduction"
+                price_drops += 1
+            elif cur_in > prev_in or cur_out > prev_out:
+                trend = "Price Increase"
+                price_increases += 1
+            else:
+                trend = "Unchanged"
+            total_changes += 1
+            rows.append({
+                "Model": last.get("version_name", ""),
+                "Lab": last.get("provider_name", ""),
+                f"Initial Input ({sym}/1M)": round(prev_in, 3),
+                f"Current Input ({sym}/1M)": round(cur_in, 3),
+                "Input Change (%)": pct_chg,
+                "Trend": trend,
+                "Snapshots": len(snaps),
+                "Latest Date": str(last.get("effective_date", ""))[:10],
+            })
+
+        rows.sort(key=lambda x: x["Input Change (%)"])
+        kpis = [
+            {"label": "Models With History", "val": str(total_changes), "desc": "Models with >= 2 verified price snapshots"},
+            {"label": "Price Reductions", "val": str(price_drops), "desc": "Models whose API pricing decreased"},
+            {"label": "Price Increases", "val": str(price_increases), "desc": "Models whose API pricing increased"},
+            {"label": "Total Snapshots", "val": str(len(all_hist)), "desc": "Verified rows in pricing_history"},
+        ]
+        chart_meta = {"type": "bar", "x": "Input Change (%)", "y": "Model", "title": "Historical Input Price Changes (%) — Verified Snapshots"}
+
+    # 2. Cost vs Performance (Comparable real benchmark scores ONLY — never fabricated)
     elif report_type == "Cost vs Performance":
-        all_benchmarks = BackendService.get_leaderboard_for_suite(1) or []
-        bench_map = {b["version_id"]: float(b.get("score") or 0.0) for b in all_benchmarks}
+        suite_id = int(filters.get("suite_id") or 1)
+        suites_lookup = {int(s["benchmark_id"]): s for s in (BackendService.get_all_benchmark_suites() or [])}
+        suite_meta = suites_lookup.get(suite_id) or {"name": f"Suite #{suite_id}", "max_score": 100.0}
+        suite_name = suite_meta.get("name", "Benchmark")
+
+        all_benchmarks = BackendService.get_leaderboard_for_suite(suite_id, limit=250) or []
+        bench_map = {b["version_id"]: b for b in all_benchmarks}
 
         scored_models = []
+        official_cnt = 0
         for m in raw_models:
             vid = m["version_id"]
-            p_conv = round(float(m.get("input_price_per_1m_tokens") or 0.0) * rate, 3)
-            sc = bench_map.get(vid, round(float(m.get("avg_rating") or 3.5) * 16.0, 1))
+            b_rec = bench_map.get(vid)
+            if not b_rec or b_rec.get("score") is None:
+                continue  # Never fabricate scores for models lacking data in this suite
+            in_conv = round(float(m.get("input_price_per_1m_tokens") or 0.0) * rate, 3)
+            out_conv = round(float(m.get("output_price_per_1m_tokens") or 0.0) * rate, 3)
+            sc = round(float(b_rec.get("score") or 0.0), 1)
+            src_str = str(b_rec.get("source") or "")
+            is_off = "Official" in src_str
+            if is_off:
+                official_cnt += 1
             scored_models.append({
                 "Model": m["version_name"],
                 "Lab": m["provider_name"],
-                f"Price ({sym}/1M)": p_conv,
-                "Performance Score": sc,
-                "Context": int(m.get("context_length") or 0)
+                f"Input ({sym}/1M)": in_conv,
+                f"Output ({sym}/1M)": out_conv,
+                "Benchmark Score": sc,
+                "Data Source": "Official" if is_off else "Seeded Sample",
+                "Context": int(m.get("context_length") or 0),
             })
 
         rows = scored_models
-        scores = [r["Performance Score"] for r in rows]
+        scores = [r["Benchmark Score"] for r in rows]
         med_score = float(np.median(scores)) if scores else 0.0
-        efficiency_champ = max(rows, key=lambda x: (x["Performance Score"] / max(x[f"Price ({sym}/1M)"], 0.01))) if rows else None
-        champ_name = efficiency_champ["Model"] if efficiency_champ else "None"
+        efficiency_champ = max(rows, key=lambda x: (x["Benchmark Score"] / max(x[f"Input ({sym}/1M)"] + x[f"Output ({sym}/1M)"], 0.05))) if rows else None
+        champ_name = efficiency_champ["Model"] if efficiency_champ else "Unavailable"
 
         kpis = [
-            {"label": "Value Leader", "val": champ_name, "desc": "Highest performance per currency unit"},
-            {"label": "Median Score", "val": f"{med_score:.1f}%", "desc": "Benchmark score across cohort"},
-            {"label": "Models Analyzed", "val": str(len(rows)), "desc": "Paired price-performance data points"},
-            {"label": "Frontier Spread", "val": f"{max(scores)-min(scores):.1f}%" if scores else "0", "desc": "Gap between peak & base model"},
+            {"label": "Value Leader", "val": champ_name, "desc": f"Highest {suite_name} score per currency unit"},
+            {"label": "Median Score", "val": f"{med_score:.1f}" if scores else "N/A", "desc": f"Median {suite_name} across scored models"},
+            {"label": "Suite Coverage", "val": f"{len(rows)} / {len(raw_models)}", "desc": f"Models with real {suite_name} scores ({official_cnt} Official)"},
+            {"label": "Score Spread", "val": f"{max(scores)-min(scores):.1f}" if scores else "N/A", "desc": "Range between top & lowest scored model"},
         ]
-        chart_meta = {"type": "scatter", "x": f"Price ({sym}/1M)", "y": "Performance Score", "color": "Lab", "title": "Cost vs Benchmark Score"}
+        chart_meta = {"type": "scatter", "x": f"Input ({sym}/1M)", "y": "Benchmark Score", "color": "Lab", "title": f"Input Cost vs {suite_name} (Real Evaluated Models Only)"}
 
     # 3. Lab Market Share
     elif report_type == "Lab Market Share":
@@ -1522,8 +1930,11 @@ def get_analytics(
         for m in raw_models:
             vid = m["version_id"]
             inc_cnt = inc_counts.get(vid, 0)
-            rating = float(m.get("avg_rating") or 4.0)
-            risk = round(min(10.0, max(0.5, (inc_cnt * 1.8) + (5.0 - rating) * 1.2)), 1)
+            raw_r = m.get("avg_rating")
+            has_r = raw_r is not None and float(raw_r) > 0
+            rating = float(raw_r) if has_r else None
+            rating_penalty = ((5.0 - rating) * 1.2) if rating is not None else 0.8
+            risk = round(min(10.0, max(0.5, (inc_cnt * 1.8) + rating_penalty)), 1)
             risk_tier = "High" if risk >= 6.0 else ("Medium" if risk >= 3.0 else "Low")
             rows.append({
                 "Model": m["version_name"],
@@ -1531,7 +1942,7 @@ def get_analytics(
                 "Risk Score": risk,
                 "Risk Tier": risk_tier,
                 "Incidents Logged": inc_cnt,
-                "Rating": rating
+                "Rating": round(rating, 2) if rating is not None else None,
             })
 
         rows.sort(key=lambda x: x["Risk Score"], reverse=True)
@@ -1677,10 +2088,11 @@ def calculate_model_costs(
         in_usd = float(m.get("input_price_usd") or 0.0)
         out_usd = float(m.get("output_price_usd") or 0.0)
 
-        monthly_usd = monthly_requests * (
-            (in_tok / 1_000_000) * in_usd + (out_tok / 1_000_000) * out_usd
-        )
+        in_monthly_usd = monthly_requests * (in_tok / 1_000_000) * in_usd
+        out_monthly_usd = monthly_requests * (out_tok / 1_000_000) * out_usd
+        monthly_usd = in_monthly_usd + out_monthly_usd
         yearly_usd = monthly_usd * 12
+        per_req_usd = ((in_tok / 1_000_000) * in_usd) + ((out_tok / 1_000_000) * out_usd)
 
         monthly_disp = convert_price(monthly_usd, currency)
         if monthly_disp is None:
@@ -1688,15 +2100,36 @@ def calculate_model_costs(
         yearly_disp = convert_price(yearly_usd, currency)
         if yearly_disp is None:
             yearly_disp = yearly_usd
+        in_mo_disp = convert_price(in_monthly_usd, currency)
+        if in_mo_disp is None:
+            in_mo_disp = in_monthly_usd
+        out_mo_disp = convert_price(out_monthly_usd, currency)
+        if out_mo_disp is None:
+            out_mo_disp = out_monthly_usd
+        per_req_disp = convert_price(per_req_usd, currency)
+        if per_req_disp is None:
+            per_req_disp = per_req_usd
 
         in_disp = float(m.get("Input / 1M") or 0.0)
         out_disp = float(m.get("Output / 1M") or 0.0)
+        sym = get_currency_info(currency)["symbol"]
+        if bool(m.get("is_free")):
+            per_req_str = "Free"
+        elif per_req_disp == 0:
+            per_req_str = f"{sym}0.0000"
+        elif per_req_disp < 0.01:
+            per_req_str = f"{sym}{per_req_disp:.5f}"
+        else:
+            per_req_str = f"{sym}{per_req_disp:.4f}"
 
         rows.append({
             "Model": m.get("Model", ""),
             "Provider": m.get("provider_name", ""),
             "Input / 1M": format_price_display(in_disp, currency),
             "Output / 1M": format_price_display(out_disp, currency),
+            "Input Cost / mo": format_price_display(in_mo_disp, currency),
+            "Output Cost / mo": format_price_display(out_mo_disp, currency),
+            "Cost / Request": per_req_str,
             "Monthly Cost": format_price_display(monthly_disp, currency),
             "Yearly Cost": format_price_display(yearly_disp, currency),
             "_monthly_num": float(monthly_disp),

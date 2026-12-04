@@ -11,6 +11,7 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import altair as alt
+import html
 import importlib
 import inspect
 import time
@@ -19,6 +20,13 @@ import time
 import backend.data_layer as data
 import backend.auth as auth
 from backend.currencies import CURRENCIES
+from backend.services.requirement_interpreter import (
+    interpret_natural_language,
+    USE_CASE_LABELS,
+    VALID_USE_CASES,
+    VALID_CAPABILITIES,
+    VALID_PRIORITIES,
+)
 from frontend.styles import (
     apply_theme, apply_altair_dark_theme,
     format_country, format_context,
@@ -26,10 +34,16 @@ from frontend.styles import (
 )
 
 # Refresh cached backend modules automatically after Streamlit Cloud hot-deploys
-if "required_capabilities" not in inspect.signature(data.get_recommendations).parameters:
+if (
+    "required_capabilities" not in inspect.signature(data.get_recommendations).parameters
+    or not hasattr(data, "discover_models")
+    or not hasattr(data, "get_value_rankings")
+):
     import backend.services.backend_service as _bs_mod
+    import backend.services.requirement_interpreter as _ri_mod
     import backend.services as _services_mod
     importlib.reload(_bs_mod)
+    importlib.reload(_ri_mod)
     importlib.reload(_services_mod)
     importlib.reload(data)
     importlib.reload(auth)
@@ -1108,14 +1122,33 @@ def page_compare():
         </div>
         """)
     with w3:
+        best_rated_sub = (
+            f"★ {winners['best_rated_val']:.2f} / 5.00"
+            if float(winners.get('best_rated_val') or 0) > 0
+            else "No verified user reviews yet"
+        )
         render_html(f"""
         <div class="nexus-winner-item">
             <div class="nexus-winner-label">Best Rated</div>
-            <div class="nexus-winner-name">{winners['best_rated']}</div>
-            <div class="nexus-winner-sub">★ {winners['best_rated_val']:.2f} / 5.00</div>
+            <div class="nexus-winner-name">{html.escape(str(winners['best_rated']))}</div>
+            <div class="nexus-winner-sub">{best_rated_sub}</div>
         </div>
         """)
     st.write("")
+
+    # Plain-English "Which Model Should You Choose?" guidance
+    guidance_list = cmp_res.get("choice_guidance") or []
+    if guidance_list:
+        bullets_html = "".join(
+            f"<li style='margin-bottom:5px;color:#CBD5E1;font-size:0.88rem;'>{html.escape(str(g))}</li>"
+            for g in guidance_list
+        )
+        render_html(f"""
+        <div class="nexus-onboard-hero" style="padding: 14px 18px; margin-bottom: 16px;">
+            <div class="nexus-hero-eyebrow" style="margin-bottom: 6px;">WHICH MODEL SHOULD YOU CHOOSE?</div>
+            <ul style="margin: 0; padding-left: 18px;">{bullets_html}</ul>
+        </div>
+        """)
 
     # Section header with "Show only differences" toggle
     t_c1, t_c2 = st.columns([4, 1.5])
@@ -1129,7 +1162,7 @@ def page_compare():
     n_models = len(models_list)
     card_cols = st.columns(n_models)
 
-    # Compute bests for highlighting (lime badge for best, no red for worst)
+    # Compute bests for highlighting (cyan/mint badge for best, no red for worst)
     min_in_cost = min(m["input_price_conv"] for m in models_list)
     min_out_cost = min(m["output_price_conv"] for m in models_list)
     min_monthly = min(m["monthly_cost"] for m in models_list)
@@ -1139,6 +1172,7 @@ def page_compare():
 
     all_same_tools = len({m["supports_tool_use"] for m in models_list}) == 1
     all_same_cot = len({m["supports_reasoning"] for m in models_list}) == 1
+    all_same_vision = len({bool(m.get("supports_vision")) for m in models_list}) == 1
     all_same_in = len({m["input_price_conv"] for m in models_list}) == 1
     all_same_out = len({m["output_price_conv"] for m in models_list}) == 1
     all_same_ctx = len({m["context_length"] for m in models_list}) == 1
@@ -1156,6 +1190,7 @@ def page_compare():
 
             tools_val = "✓ Supported" if m["supports_tool_use"] else "✕ No"
             cot_val = "✓ Supported" if m["supports_reasoning"] else "✕ No"
+            vision_val = "✓ Supported" if m.get("supports_vision") else "✕ Text Only"
 
             pricing_rows = ""
             if not (diff_only and all_same_in):
@@ -1172,18 +1207,27 @@ def page_compare():
 
             cap_rows = ""
             if not (diff_only and all_same_rate):
-                rating_str = f"★ {m['avg_rating']:.2f}" if m['avg_rating'] > 0 else "No reviews yet"
+                rev_cnt = int(m.get("review_count") or 0)
+                rating_str = f"★ {m['avg_rating']:.2f} ({rev_cnt})" if m['avg_rating'] > 0 else "No reviews yet"
                 cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label">Rating:</span><span class="nexus-compare-val">{rating_str}{rate_best}</span></div>'
             if not (diff_only and all_same_tools):
                 cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label">Tool Calling:</span><span class="nexus-compare-val">{tools_val}</span></div>'
             if not (diff_only and all_same_cot):
                 cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label">Reasoning:</span><span class="nexus-compare-val">{cot_val}</span></div>'
+            if not (diff_only and all_same_vision):
+                cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label">Vision / Multimodal:</span><span class="nexus-compare-val">{vision_val}</span></div>'
+
+            lims = m.get("limitations") or []
+            lim_block = (
+                f'<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.16);font-size:0.76rem;color:#FBBF24;">'
+                f'<strong>Limitations:</strong> {html.escape("; ".join(str(x) for x in lims[:2]))}</div>'
+            ) if lims else ""
 
             render_html(f"""
             <div class="nexus-compare-card">
                 <div class="nexus-compare-header">
-                    <div class="nexus-compare-title">{m['version_name']}</div>
-                    <div class="nexus-compare-meta">{m['provider_name']} · ISO {m['headquarters_country']}</div>
+                    <div class="nexus-compare-title">{html.escape(str(m['version_name']))}</div>
+                    <div class="nexus-compare-meta">{html.escape(str(m['provider_name']))} · ISO {html.escape(str(m['headquarters_country']))} · {html.escape(str(m.get('input_modalities') or 'text')).upper()}</div>
                 </div>
                 <div class="nexus-compare-section-title">Pricing & Spend</div>
                 {pricing_rows}
@@ -1191,6 +1235,7 @@ def page_compare():
                 {context_rows}
                 <div class="nexus-compare-section-title">Quality & Architecture</div>
                 {cap_rows}
+                {lim_block}
             </div>
             """)
             if st.button("Deep Profile →", key=f"cmp_prof_btn_{m['version_id']}_{idx}", use_container_width=True):
@@ -1203,21 +1248,27 @@ def page_compare():
         df_bench = pd.DataFrame(cmp_res["benchmark_chart_rows"])
         m_names = [m["version_name"] for m in cmp_res["models_data"]]
         color_scale = alt.Scale(domain=m_names, range=CHART_PALETTE[:len(m_names)])
+        bench_tooltips = [
+            alt.Tooltip('Benchmark:N', title='Benchmark'),
+            alt.Tooltip('Model:N', title='Model'),
+            alt.Tooltip('Display_Score:N', title='Score'),
+            alt.Tooltip('Score_Pct:Q', title='Normalized %', format='.1f'),
+        ]
+        if 'Provenance' in df_bench.columns:
+            bench_tooltips.append(alt.Tooltip('Provenance:N', title='Data Source'))
 
         h_chart = alt.Chart(df_bench).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3).encode(
             y=alt.Y('Benchmark:N', title=None, sort='-x', axis=alt.Axis(labelColor='#CCCFC7', labelFontSize=12)),
             x=alt.X('Score_Pct:Q', title='Score (% of Benchmark Suite Max)', scale=alt.Scale(domain=[0, 100])),
             yOffset='Model:N',
             color=alt.Color('Model:N', scale=color_scale, legend=alt.Legend(title=None, orient='top')),
-            tooltip=[
-                alt.Tooltip('Benchmark:N', title='Benchmark'),
-                alt.Tooltip('Model:N', title='Model'),
-                alt.Tooltip('Display_Score:N', title='Score'),
-                alt.Tooltip('Score_Pct:Q', title='Normalized %', format='.1f')
-            ]
+            tooltip=bench_tooltips,
         ).properties(height=360)
         st.altair_chart(apply_altair_dark_theme(h_chart), use_container_width=True)
+        st.caption("Only benchmarks with registered scores for each model are plotted above (untested models are omitted rather than shown as 0%).")
         _render_export_bar(df_bench, "nexus_comparison_benchmarks", "cmp_bench_export", label="Export Benchmark Comparison")
+    else:
+        st.info("No shared benchmark evaluations found yet for the selected models.")
 
     _cmp_spec_rows = [
         {
@@ -1248,26 +1299,31 @@ def page_compare():
     c2 = m2_data["monthly_cost"]
     diff = abs(c1 - c2)
     pct_save = (diff / max(c1, c2, 1e-6)) * 100.0
+    intel_line = (
+        f"choose <strong>{html.escape(str(intel_winner_name))}</strong> for highest verified user satisfaction ({winners['best_rated_val']:.2f}/5)."
+        if float(winners.get("best_rated_val") or 0) > 0
+        else "check the Benchmark Suite Comparison above — none of these compared models have verified user reviews yet."
+    )
 
     verdict_html = f"""
     <div class="nexus-verdict-box">
         <div class="nexus-verdict-header">
             <span class="nexus-verdict-tag">Executive Decision Verdict</span>
-            <span class="nexus-verdict-title">{cheapest_name} vs {m2_data['version_name'] if cheapest_name == m1_data['version_name'] else m1_data['version_name']}</span>
+            <span class="nexus-verdict-title">{html.escape(str(cheapest_name))} vs {html.escape(str(m2_data['version_name'] if cheapest_name == m1_data['version_name'] else m1_data['version_name']))}</span>
         </div>
         <div class="nexus-verdict-body">
             <p style="margin-bottom: 8px;">
-                <strong>Cost & Throughput Analysis:</strong> Deploying <strong>{cheapest_name}</strong> yields an estimated monthly saving of 
+                <strong>Cost & Throughput Analysis:</strong> Deploying <strong>{html.escape(str(cheapest_name))}</strong> yields an estimated monthly saving of 
                 <span style="color: #38BDF8; font-weight: 700; font-family: var(--font-mono);">{sym}{diff:,.2f}</span> ({pct_save:.1f}% spend reduction) 
                 at your projected monthly volume of {est_input_m:,.1f}M input / {est_output_m:,.1f}M output tokens.
             </p>
             <p style="margin-bottom: 8px;">
                 <strong>Architectural Recommendation:</strong> For latency-sensitive user-facing agents, conversational interfaces, and batch extraction, 
-                <strong>{cheapest_name}</strong> provides optimal return on investment. If your workload involves long-context codebases (over 100k tokens), multi-step reasoning, or autonomous tool execution, prioritize 
-                <strong>{ctx_winner_name}</strong> with its {format_context(winners['largest_ctx_val'])} token context buffer.
+                <strong>{html.escape(str(cheapest_name))}</strong> provides optimal return on investment. If your workload involves long-context codebases (over 100k tokens), multi-step reasoning, or autonomous tool execution, prioritize 
+                <strong>{html.escape(str(ctx_winner_name))}</strong> with its {format_context(winners['largest_ctx_val'])} token context buffer.
             </p>
             <p style="margin-bottom: 0; color: #A3A89C; font-size: 0.82rem;">
-                <strong>Summary Conclusion:</strong> Choose <strong>{cheapest_name}</strong> for cost leadership; choose <strong>{intel_winner_name}</strong> for highest verified developer satisfaction and accuracy benchmarks.
+                <strong>Summary Conclusion:</strong> Choose <strong>{html.escape(str(cheapest_name))}</strong> for cost leadership; {intel_line}
             </p>
         </div>
     </div>
@@ -1328,23 +1384,23 @@ def page_leaderboard():
     render_header(
         "leaderboard",
         "AI Quality & Value Rankings",
-        "See which AI tools rank highest in coding, math, budget friendliness, and user ratings.",
+        "See which AI tools rank highest in verified benchmarks, price-to-quality value, budget friendliness, and user ratings.",
         help_title="Rankings Guide",
-        help_desc="Pick a test category (like Coding or Math) or switch tabs to see the most affordable models and largest text memory."
+        help_desc="Pick a single benchmark category, filter by lab, price, or capability, or inspect Value Rankings with transparent formulas and assumptions."
     )
     render_recent_history_sidebar()
 
     b_suites = data.get_benchmark_suites()
     bench_dict = {b["name"]: b for b in b_suites}
 
-    tab_score, tab_cost, tab_context, tab_rating, tab_all = st.tabs([
-        "Benchmark Rankings", "Cost Efficiency", "Context Scaling", "Developer Ratings", "All Benchmarks Matrix"
+    tab_score, tab_value, tab_cost, tab_context, tab_rating, tab_all = st.tabs([
+        "Benchmark Rankings", "Value Rankings", "Cost Efficiency", "Context Scaling", "Developer Ratings", "All Benchmarks Matrix"
     ])
 
     sym = curr_info["symbol"]
 
     with tab_score:
-        l_col1, l_col2, l_col3 = st.columns([3, 2, 2])
+        l_col1, l_col2, l_col3 = st.columns([2.8, 2.0, 1.8])
         with l_col1:
             preferred = "SWE-bench Verified" if "SWE-bench Verified" in bench_dict else list(bench_dict.keys())[0]
             sel_suite = st.selectbox("Benchmark Suite", list(bench_dict.keys()), index=list(bench_dict.keys()).index(preferred), key="lead_suite_sel")
@@ -1353,41 +1409,73 @@ def page_leaderboard():
             provider_list, _, _ = data.get_filter_options()
             lead_lab_filter = st.multiselect("Filter by Lab", provider_list, default=[], placeholder="All Labs", key="lead_lab_filter")
         with l_col3:
-            st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-            lead_cot_only = st.checkbox("Reasoning Only", value=False, key="lead_cot_filter")
+            lead_cap_filter = st.selectbox(
+                "Capability Filter",
+                ["All", "Tool Calling", "Reasoning", "Vision", "Image Gen", "Free Only"],
+                key="lead_cap_filter",
+            )
+
+        lf1, lf2, lf3 = st.columns([2.2, 2.0, 2.2])
+        with lf1:
+            use_price_cap = st.checkbox("Limit Max Input Price", value=False, key="lead_use_price_cap")
+            lead_max_price = None
+            if use_price_cap:
+                lead_max_price = st.number_input(
+                    f"Max Input / 1M ({sym})",
+                    min_value=0.0,
+                    max_value=500.0 * curr_info["rate"],
+                    value=round(5.0 * curr_info["rate"], 2),
+                    step=0.5,
+                    key="lead_max_price_input",
+                )
+        with lf2:
+            st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
+            lead_cot_only = st.checkbox("Reasoning Models Only", value=False, key="lead_cot_filter")
+        with lf3:
+            st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
+            lead_verified_only = st.checkbox("Official Benchmarks Only", value=False, key="lead_verified_only")
 
         suite_meta = BENCHMARK_DETAILS.get(sel_suite, {
             "domain": suite_info.get("category", "General Evaluation"),
-            "description": f"Verified evaluation suite measuring foundation model capability on {sel_suite}.",
+            "description": suite_info.get("description") or f"Evaluation suite measuring model capability on {sel_suite}.",
             "metric": "Evaluation Score",
-            "scale": f"0 - {suite_info.get('max_score', 100)}",
-            "why_it_matters": "Industry benchmark evaluating production readiness."
+            "scale": f"0 - {suite_info.get('max_score', 100)} (Higher is better)",
+            "why_it_matters": "Evaluates real-world task quality within this single domain."
         })
+        src_url = suite_info.get("source_url") or "Registry Evaluation Source"
 
         render_html(f"""
         <div class="nexus-suite-banner">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
                 <div>
-                    <div style="font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: #38BDF8; font-weight: 700;">{suite_meta['domain']}</div>
-                    <div style="font-size: 1.15rem; font-weight: 700; color: #EDEFE9; margin-top: 2px;">{sel_suite}</div>
+                    <div style="font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: #38BDF8; font-weight: 700;">{html.escape(str(suite_meta['domain']))}</div>
+                    <div style="font-size: 1.15rem; font-weight: 700; color: #EDEFE9; margin-top: 2px;">{html.escape(str(sel_suite))}</div>
                 </div>
-                <div style="display: flex; gap: 8px;">
-                    <span class="nexus-badge badge-neutral">Metric: <strong style="color: #EDEFE9;">{suite_meta['metric']}</strong></span>
-                    <span class="nexus-badge badge-neutral">Scale: <strong style="color: #EDEFE9;">{suite_meta['scale']}</strong></span>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <span class="nexus-badge badge-neutral">Metric: <strong style="color: #EDEFE9;">{html.escape(str(suite_meta['metric']))}</strong></span>
+                    <span class="nexus-badge badge-neutral">Scale: <strong style="color: #EDEFE9;">{html.escape(str(suite_meta['scale']))}</strong></span>
                 </div>
             </div>
             <div style="font-size: 0.85rem; color: #CCCFC7; line-height: 1.5; margin-top: 10px;">
-                {suite_meta['description']}
+                {html.escape(str(suite_meta['description']))}
             </div>
             <div style="font-size: 0.80rem; color: #A3A89C; margin-top: 8px; border-top: 1px solid #1C1F1A; padding-top: 6px;">
-                <span style="color: #38BDF8; font-weight: 600;">Why it matters:</span> {suite_meta['why_it_matters']}
+                <span style="color: #38BDF8; font-weight: 600;">Why it matters:</span> {html.escape(str(suite_meta['why_it_matters']))}
+                · <span style="color: #94A3B8;">Suite Reference: {html.escape(str(src_url))}</span>
             </div>
         </div>
         """)
 
         board_rows = data.get_leaderboard(
             metric="score",
-            filters={"suite_id": suite_info["benchmark_id"], "labs": lead_lab_filter, "reasoning_only": lead_cot_only},
+            filters={
+                "suite_id": suite_info["benchmark_id"],
+                "labs": lead_lab_filter,
+                "reasoning_only": lead_cot_only,
+                "max_price": lead_max_price,
+                "verified_only": lead_verified_only,
+                "capability": lead_cap_filter,
+            },
             currency=st.session_state.currency
         )
         if board_rows:
@@ -1402,12 +1490,72 @@ def page_leaderboard():
                     "Lab": st.column_config.TextColumn("Lab", width="medium"),
                     "Score": st.column_config.NumberColumn("Score", format="%.1f"),
                     "Relative Score": st.column_config.ProgressColumn("Relative Score (Top=100%)", min_value=0, max_value=100, format="%.0f%%"),
-                    "Price": st.column_config.NumberColumn(f"Price ({sym}/1M)", format=f"{sym}%.3f"),
+                    "Price": st.column_config.NumberColumn(f"Input ({sym}/1M)", format=f"{sym}%.3f"),
+                    "Evaluation Date": st.column_config.TextColumn("Evaluated", width="small"),
                     "Provenance": st.column_config.TextColumn("Data Source", width="small"),
                     "Source": None,
                 }
             )
+            st.caption("Models marked 'Official' come from live verified leaderboard feeds; 'Seeded Sample' entries are baseline reference evaluations.")
             _render_export_bar(df_board, f"nexus_leaderboard_{sel_suite}", "lead_score_export")
+        else:
+            st.info("No models matched these filters on this benchmark suite.")
+
+    with tab_value:
+        st.markdown("#### Value Rankings (Quality per Dollar on One Comparable Benchmark)")
+        vc1, vc2, vc3 = st.columns([2.6, 2.0, 1.8])
+        with vc1:
+            v_pref = "SWE-bench Verified" if "SWE-bench Verified" in bench_dict else list(bench_dict.keys())[0]
+            v_suite_name = st.selectbox("Benchmark for Value Comparison", list(bench_dict.keys()), index=list(bench_dict.keys()).index(v_pref), key="val_suite_sel")
+            v_suite = bench_dict[v_suite_name]
+        with vc2:
+            provider_list, _, _ = data.get_filter_options()
+            val_labs = st.multiselect("Filter by Lab", provider_list, default=[], placeholder="All Labs", key="val_lab_filter")
+        with vc3:
+            val_cap = st.selectbox("Capability Filter", ["All", "Tool Calling", "Reasoning", "Vision", "Image Gen", "Free Only"], key="val_cap_filter")
+
+        vf1, vf2, vf3 = st.columns(3)
+        with vf1:
+            val_verified = st.checkbox("Official Benchmarks Only", value=False, key="val_verified_only")
+        with vf2:
+            val_reason = st.checkbox("Reasoning Models Only", value=False, key="val_cot_filter")
+        with vf3:
+            val_use_cap = st.checkbox("Cap Max Input Price", value=False, key="val_use_price_cap")
+            val_max_p = st.number_input(
+                f"Max Input ({sym}/1M)", min_value=0.0, max_value=500.0 * curr_info["rate"], value=round(5.0 * curr_info["rate"], 2), step=0.5, key="val_max_price"
+            ) if val_use_cap else None
+
+        val_res = data.get_value_rankings(
+            suite_id=int(v_suite["benchmark_id"]),
+            labs=val_labs,
+            max_price=val_max_p,
+            reasoning_only=val_reason,
+            verified_only=val_verified,
+            capability=val_cap,
+            currency=st.session_state.currency,
+        )
+        st.info(
+            f"**Formula:** `{val_res['formula']}`  \n"
+            f"**Assumptions:** {val_res['assumptions']}  \n"
+            f"**Limitations:** {val_res['limitations']}"
+        )
+        val_rows = val_res.get("rows") or []
+        if val_rows:
+            df_val = pd.DataFrame(val_rows).drop(columns=["version_id"], errors="ignore")
+            st.dataframe(
+                df_val,
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Score": st.column_config.NumberColumn("Suite Score", format="%.1f"),
+                    "Value Index": st.column_config.NumberColumn("Value Index", format="%.1f"),
+                    f"Input ({sym}/1M)": st.column_config.NumberColumn(f"Input ({sym}/1M)", format=f"{sym}%.3f"),
+                    f"Est. Monthly Cost ({sym})": st.column_config.NumberColumn(f"Est. Monthly ({sym})", format=f"{sym}%.2f"),
+                },
+            )
+            _render_export_bar(df_val, f"nexus_value_rankings_{v_suite_name}", "lead_value_export")
+        else:
+            st.info("No benchmarked models matched the selected value filters.")
 
     with tab_cost:
         st.markdown("#### Lowest Token Ingestion Cost")
@@ -1635,11 +1783,17 @@ def page_profile():
     )
     render_recent_history_sidebar()
 
-    m_sel_col1, _ = st.columns([4, 2])
+    m_sel_col1, m_sel_col2 = st.columns([4, 1.8])
     with m_sel_col1:
         profile_choice = st.selectbox("Target Model to Audit:", list(names_map.keys()), index=default_idx, key="prof_target_sel")
         target_vid = names_map[profile_choice]
         st.session_state.selected_models = target_vid
+    with m_sel_col2:
+        st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+        if st.button("Compare This Model", key=f"prof_compare_this_{target_vid}", type="primary", use_container_width=True):
+            cur_cmp = [v for v in (st.session_state.compare_list or []) if v != target_vid]
+            st.session_state.compare_list = ([target_vid] + cur_cmp)[:4]
+            st.switch_page(nav_pages["compare"])
 
     # Fetch deep profile data via Data Layer
     model_detail = data.get_model(target_vid, currency=st.session_state.currency)
@@ -1654,23 +1808,28 @@ def page_profile():
     data.add_recent_view(st.session_state.session_id, target_vid, model_data.get("version_name", "Model"))
 
     model_country = format_country(model_data.get('headquarters_country'))
-    m_in_price = f"{sym}{model_detail['input_price_converted']:.3f}" if model_detail['input_price_converted'] > 0 else "Free"
+    in_p = float(model_detail['input_price_converted'] or 0.0)
+    out_p = float(model_detail['output_price_converted'] or 0.0)
+    m_in_price = f"{sym}{in_p:.3f}" if in_p > 0 else "Free"
+    m_out_price = f"{sym}{out_p:.3f}" if out_p > 0 else "Free"
+    ctx_val = int(model_data.get("context_length") or 0)
 
     # Header Row
     render_html(f"""
     <div style="background: linear-gradient(135deg, rgba(56, 189, 248, 0.10) 0%, rgba(167, 139, 250, 0.08) 45%, rgba(14, 19, 32, 0.88) 100%); backdrop-filter: blur(12px); border: 1px solid rgba(56, 189, 248, 0.28); border-left: 4px solid #38BDF8; border-radius: 10px; padding: 18px 22px; margin-bottom: 20px; box-shadow: 0 8px 26px rgba(0,0,0,0.45);">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
             <div>
-                <div style="font-size: 1.35rem; font-weight: 700; color: #EDEFE9; letter-spacing: -0.02em;">{model_data.get('version_name', '')}</div>
-                <div style="font-size: 0.85rem; color: #A3A89C; margin-top: 2px;">{model_data.get('provider_name', '')} ({model_country}) · Family: {model_data.get('family_name', '')} · Released: {str(model_data.get('release_date', ''))[:10]}</div>
+                <div style="font-size: 1.35rem; font-weight: 700; color: #EDEFE9; letter-spacing: -0.02em;">{html.escape(str(model_data.get('version_name', '')))}</div>
+                <div style="font-size: 0.85rem; color: #A3A89C; margin-top: 2px;">{html.escape(str(model_data.get('provider_name', '')))} ({html.escape(str(model_country))}) · Family: {html.escape(str(model_data.get('family_name', '')))} · Released: {str(model_data.get('release_date', ''))[:10]}</div>
             </div>
-            <div style="display: flex; gap: 6px;">
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                 <span class="nexus-badge badge-neutral">{m_in_price} / 1M Input</span>
-                <span class="nexus-badge badge-neutral">{format_context(model_data.get('context_length'))} Context</span>
-                <span class="nexus-badge badge-neutral">{str(model_data.get('input_modalities', 'Text')).upper()}</span>
+                <span class="nexus-badge badge-neutral">{m_out_price} / 1M Output</span>
+                <span class="nexus-badge badge-neutral">{format_context(ctx_val)} Context</span>
+                <span class="nexus-badge badge-neutral">{html.escape(str(model_data.get('input_modalities', 'Text')).upper())}</span>
             </div>
         </div>
-        <p style="color: #CCCFC7; margin-top: 10px; font-size: 0.88rem; line-height: 1.5; margin-bottom: 0;">{model_data.get('description', '')}</p>
+        <p style="color: #CCCFC7; margin-top: 10px; font-size: 0.88rem; line-height: 1.5; margin-bottom: 0;">{html.escape(str(model_data.get('description', '')))}</p>
     </div>
     """)
 
@@ -1680,13 +1839,85 @@ def page_profile():
 
     with tab_overview:
         caps = model_detail["capabilities"]
+        workloads = model_detail["use_cases"]
+        revs = model_detail["reviews"]
+        incs = model_detail["incidents"]
+        avg_rev = float(model_data.get("avg_rating") or 0.0)
+        rev_count = int(model_data.get("review_count") or len(revs))
+        inc_count = int(model_data.get("incident_count") or len(incs))
+
+        # A. Model Overview & B. Should You Choose This Model?
+        best_tasks = [w.get("task_name") for w in sorted(workloads, key=lambda x: float(x.get("suitability_score") or 0), reverse=True)[:3] if w.get("task_name")]
+        who_should = ", ".join(best_tasks) if best_tasks else "General text assistants & API workflows"
+
+        avoid_notes = []
+        if not model_data.get("supports_vision"):
+            avoid_notes.append("image or visual analysis (text input only)")
+        if not model_data.get("supports_tool_use"):
+            avoid_notes.append("autonomous tool/function calling")
+        if not model_data.get("supports_reasoning"):
+            avoid_notes.append("heavy step-by-step formal reasoning")
+        if in_p == 0 and out_p == 0:
+            price_tier_note = "Free tier (great for testing, students, and low-cost prototypes; verify provider rate limits)."
+        elif float(model_data.get("input_price_per_1m_tokens") or 0) <= 1.0:
+            price_tier_note = "Budget-friendly tier (cost-effective for daily production traffic)."
+        else:
+            price_tier_note = "Premium tier (higher cost per token — best when output quality justifies the budget)."
+
+        ov_c1, ov_c2 = st.columns(2)
+        with ov_c1:
+            rating_disp = f"★ {avg_rev:.2f}/5 ({rev_count} review{'s' if rev_count != 1 else ''})" if avg_rev > 0 else "No user reviews yet"
+            render_html(f"""
+            <div class="nexus-onboard-card nexus-accent-0" style="height: 100%;">
+                <div class="nexus-onboard-card-title" style="margin-bottom: 8px;">A. Plain-English Model Overview</div>
+                <div class="nexus-onboard-card-desc">
+                    <strong>Best Fit:</strong> {html.escape(who_should)}<br/>
+                    <strong>Reading Memory:</strong> {format_context(ctx_val)} tokens (~{max(1, ctx_val * 3 // 4):,} words per chat)<br/>
+                    <strong>Features:</strong> Tools {'✓' if model_data.get('supports_tool_use') else '✕'} · Reasoning {'✓' if model_data.get('supports_reasoning') else '✕'} · Vision {'✓' if model_data.get('supports_vision') else '✕'}<br/>
+                    <strong>Community &amp; Reliability:</strong> {rating_disp} · {inc_count} reported incident(s)
+                </div>
+            </div>
+            """)
+        with ov_c2:
+            avoid_txt = "; ".join(avoid_notes) if avoid_notes else "No major architectural gaps in registry metadata — compare pricing against high-volume needs."
+            render_html(f"""
+            <div class="nexus-onboard-card nexus-accent-1" style="height: 100%;">
+                <div class="nexus-onboard-card-title" style="margin-bottom: 8px;">B. Should You Choose This Model?</div>
+                <div class="nexus-onboard-card-desc">
+                    <strong>Cost Position:</strong> {html.escape(price_tier_note)}<br/>
+                    <strong>Choose it if:</strong> You need {html.escape(who_should.lower())} within {m_in_price} / 1M input tokens.<br/>
+                    <strong>Consider alternatives for:</strong> {html.escape(avoid_txt)}
+                </div>
+            </div>
+            """)
+
+        st.write("")
+        # C. Practical Cost Examples (real pricing * standard token volume assumptions)
+        st.markdown("#### C. Practical Monthly Cost Examples")
+        ex_1k_cost = (1000 * 500 / 1_000_000.0) * in_p + (1000 * 200 / 1_000_000.0) * out_p
+        ex_10k_cost = (10000 * 500 / 1_000_000.0) * in_p + (10000 * 200 / 1_000_000.0) * out_p
+        ex_per_req = (500 / 1_000_000.0) * in_p + (200 / 1_000_000.0) * out_p
+
+        pc1, pc2, pc3, pc4 = st.columns([1.4, 1.4, 1.4, 1.4])
+        pc1.metric("1,000 Requests / Month", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_1k_cost:,.2f}", help="Assumes 500 input + 200 output tokens per request (~0.5M in / 0.2M out).")
+        pc2.metric("10,000 Requests / Month", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_10k_cost:,.2f}", help="Assumes 500 input + 200 output tokens per request (~5.0M in / 2.0M out).")
+        pc3.metric("Typical Request Cost", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_per_req:.5f}", help="Estimated API token cost for 1 message of 500 input + 200 output tokens.")
+        with pc4:
+            st.markdown("<div style='height: 18px;'></div>", unsafe_allow_html=True)
+            if st.button("Open Cost Calculator →", key=f"prof_calc_btn_{target_vid}", use_container_width=True):
+                st.switch_page(nav_pages["calculator"])
+        st.caption(
+            f"Assumes 500 input tokens (~375 words) + 200 output tokens (~150 words) per request, using live prices "
+            f"({m_in_price} in / {m_out_price} out per 1M). Actual invoices depend on prompt length, caching, and provider tiers."
+        )
+
         if caps:
             st.markdown("#### Operational Capabilities")
             cap_cards = "".join([
                 f"""<div class="nexus-spec-card">
-                    <div class="nexus-spec-card-label">{c['name']}</div>
-                    <div class="nexus-spec-card-val" style="color: #38BDF8;">{c['proficiency'].title()}</div>
-                    <div style="font-size: 0.78rem; color: #A3A89C; margin-top: 4px;">{c.get('description', 'Verified in production workloads.')}</div>
+                    <div class="nexus-spec-card-label">{html.escape(str(c['name']))}</div>
+                    <div class="nexus-spec-card-val" style="color: #38BDF8;">{html.escape(str(c['proficiency']).title())}</div>
+                    <div style="font-size: 0.78rem; color: #A3A89C; margin-top: 4px;">{html.escape(str(c.get('description', 'Verified in production workloads.')))}</div>
                 </div>"""
                 for c in caps
             ])
@@ -2017,7 +2248,7 @@ print(response.json())"""
 
 
 # ==============================================================================
-# WORKSPACE 5: FIND A MODEL (GUIDED RECOMMENDATION ENGINE)
+# WORKSPACE 5: FIND A MODEL (INTELLIGENT NATURAL-LANGUAGE & GUIDED FINDER)
 # ==============================================================================
 _FRIENDLY_USE_CASES = [
     ("Coding & Software Development", "Software Engineering & Coding"),
@@ -2029,16 +2260,454 @@ _FRIENDLY_USE_CASES = [
     ("Automation & Multi-Step Tasks", "Autonomous Task Execution"),
 ]
 
+_EXAMPLE_DISCOVERY_PROMPTS = [
+    ("Student Coding ($10/mo)", "I need an AI to help me learn Python and fix coding errors for under $10 a month"),
+    ("Customer Support Bot", "I want an AI chatbot for customer support handling 500 short queries daily on a small budget"),
+    ("Long PDF Research", "I need an AI that can read long research PDFs and summarize academic papers accurately"),
+    ("Business Automation + Tools", "We need a reliable model with tool calling and reasoning for workflow automation around $30/month"),
+    ("Free Writing Assistant", "I want a free AI for writing emails, blog posts, and creative content"),
+]
+
+_PRIORITY_LABELS = {
+    "lowest_cost": "Lowest Cost",
+    "balanced": "Balanced Value",
+    "best_quality": "Best Quality",
+    "speed": "Fast Response",
+    "long_context": "Long Memory / Documents",
+}
+
+
+def _set_discovery_example(widget_key: str, text_val: str) -> None:
+    """Populate the natural-language discovery box without auto-submitting."""
+    st.session_state["discovery_prompt_text"] = text_val
+    st.session_state[widget_key] = text_val
+
+
+def _render_discovery_result_cards(
+    matches: list,
+    sym: str,
+    key_prefix: str,
+    monthly_budget: float | None = None,
+    usage_caption: str = "",
+) -> None:
+    """Render beginner-friendly AI recommendation cards with honest cost, strengths, and specs."""
+    if not matches:
+        st.warning(
+            "No models matched all of your criteria. Try raising the monthly budget slightly, "
+            "lowering the minimum reading memory, or removing extra feature filters."
+        )
+        return
+
+    if usage_caption:
+        st.caption(usage_caption)
+
+    for idx, m in enumerate(matches):
+        in_cost = float(m.get("Input / 1M") or 0.0)
+        out_cost = float(m.get("Output / 1M") or 0.0)
+        est_monthly = float(m.get("Estimated Monthly Cost") or 0.0)
+        suit = float(m.get("Suitability Score") or 0.0)
+        suit_pct = min(100, max(0, int(round(suit * 100))))
+        m_ctx = format_context(m.get("Context"))
+        badge_lbl = m.get("badge") or ("Best Overall Match" if idx == 0 else "")
+        is_best = idx == 0 or badge_lbl == "Best Overall Match"
+        best_cls = "best-card" if is_best else ""
+        badge_html = (
+            f'<span class="nexus-badge badge-lime">{html.escape(badge_lbl)}</span>'
+            if badge_lbl else ""
+        )
+
+        if m.get("Is Free"):
+            cost_disp = "Free"
+            cost_suffix = ""
+        else:
+            cost_disp = f"{sym}{est_monthly:,.2f}"
+            cost_suffix = ' <span style="font-size: 0.72rem; color: #94A3B8; font-family: var(--font-sans); font-weight: normal;">/ mo est.</span>'
+
+        budget_badge = ""
+        if monthly_budget is not None:
+            if m.get("fits_budget", True):
+                budget_badge = '<span class="nexus-badge badge-neutral" style="color:#2DD4BF;border-color:rgba(45,212,191,0.35);">Within Budget</span>'
+            else:
+                budget_badge = '<span class="nexus-badge badge-low">Over Budget</span>'
+
+        bench_txt = m.get("Top Benchmark") or "Not benchmarked yet"
+        prov = m.get("Benchmark Provenance") or "Unavailable"
+        if prov == "Official":
+            prov_badge = '<span class="nexus-badge badge-lime">Official Benchmark</span>'
+        elif prov == "Seeded Sample":
+            prov_badge = '<span class="nexus-badge badge-neutral">Seeded Sample</span>'
+        else:
+            prov_badge = '<span class="nexus-badge badge-low">Not benchmarked yet</span>'
+
+        rating_val = m.get("Avg Rating")
+        rating_str = f"★ {float(rating_val):.2f} / 5" if rating_val else "No user reviews yet"
+
+        caps_list = m.get("Capabilities") or ["General Text"]
+        cap_pills = "".join(
+            f'<span class="nexus-badge badge-neutral" style="font-size: 0.72rem;">{html.escape(str(c))}</span>'
+            for c in caps_list
+        )
+        match_reason = html.escape(
+            str(m.get("Match Reason") or f"{suit_pct}% suitability match for your selected task.")
+        )
+        advantages = m.get("advantages") or []
+        limitations = m.get("limitations") or []
+
+        adv_html = (
+            "<div style='font-size:0.80rem;color:#CBD5E1;margin-top:6px;'><strong style='color:#2DD4BF;'>Strengths:</strong> "
+            + " · ".join(html.escape(str(a)) for a in advantages[:3])
+            + "</div>"
+        ) if advantages else ""
+        lim_html = (
+            "<div style='font-size:0.80rem;color:#FBBF24;margin-top:4px;'><strong>Note:</strong> "
+            + " · ".join(html.escape(str(l)) for l in limitations[:2])
+            + "</div>"
+        ) if limitations else ""
+
+        card_html = f"""
+        <div class="nexus-match-card {best_cls}">
+            <div class="nexus-match-header">
+                <div>
+                    <div class="nexus-match-title">{html.escape(str(m['Model']))} {badge_html} {budget_badge}</div>
+                    <div style="font-size: 0.84rem; color: #A9B4C7; margin-top: 3px;">
+                        {html.escape(str(m['Provider']))} · Reading Memory: <strong>{m_ctx} tokens</strong> · Rating: <strong>{rating_str}</strong>
+                    </div>
+                </div>
+                <div style="text-align: right;">
+                    <div class="nexus-match-cost">{cost_disp}{cost_suffix}</div>
+                    <div style="font-size: 0.72rem; color: #94A3B8; font-family: var(--font-mono);">
+                        {sym}{in_cost:.3f} in / {sym}{out_cost:.3f} out per 1M
+                    </div>
+                </div>
+            </div>
+            <div style="font-size: 0.86rem; color: #E2E8F0; background: rgba(56, 189, 248, 0.08); border-left: 3px solid #38BDF8; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px;">
+                <strong>Why it fits you:</strong> {match_reason}
+                {adv_html}
+                {lim_html}
+            </div>
+            <div style="margin-bottom: 10px;">
+                <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: #A9B4C7; margin-bottom: 4px;">
+                    <span>Task Suitability Match</span>
+                    <span style="color: #F8FAFC; font-weight: 600;">{suit_pct}% ({suit:.2f} / 1.00)</span>
+                </div>
+                <div class="nexus-bar-track">
+                    <div class="nexus-bar-fill" style="width: {suit_pct}%;"></div>
+                </div>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                    {cap_pills}
+                </div>
+                <div style="display: flex; gap: 6px; align-items: center; font-size: 0.78rem; color: #CBD5E1;">
+                    <span><strong>Benchmark:</strong> {html.escape(str(bench_txt))}</span>
+                    {prov_badge}
+                </div>
+            </div>
+        </div>
+        """
+        render_html(card_html)
+
+        act1, act2, act3 = st.columns([1.3, 1.4, 3.8])
+        with act1:
+            in_cmp = m["version_id"] in st.session_state.compare_list
+            cmp_lbl = "✓ Added to Compare" if in_cmp else "Compare Model"
+            if st.button(cmp_lbl, key=f"{key_prefix}_cmp_btn_{m['version_id']}_{idx}", use_container_width=True):
+                if not in_cmp:
+                    st.session_state.compare_list = ([m["version_id"]] + st.session_state.compare_list)[:4]
+                    st.toast(f"Added {m['Model']} to Compare.")
+                    st.rerun()
+                else:
+                    st.switch_page(nav_pages["compare"])
+        with act2:
+            if st.button("View Details →", key=f"{key_prefix}_prof_btn_{m['version_id']}_{idx}", use_container_width=True):
+                st.session_state.selected_models = m["version_id"]
+                st.switch_page(nav_pages["profile"])
+        with act3:
+            with st.expander("Why This Model? & Technical Specs", expanded=False):
+                sp1, sp2, sp3 = st.columns(3)
+                sp1.metric("Reading Memory", f"{m_ctx} tokens")
+                sp2.metric("Input / 1M Tokens", f"{sym}{in_cost:.4f}" if in_cost > 0 else "Free")
+                sp3.metric("Output / 1M Tokens", f"{sym}{out_cost:.4f}" if out_cost > 0 else "Free")
+                st.write(f"**Reported Incidents:** {int(m.get('incident_count') or 0)}")
+                if limitations:
+                    st.write("**Things to keep in mind:** " + "; ".join(str(l) for l in limitations))
+
+
+def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact: bool = False) -> None:
+    """Shared Natural-Language AI Model Discovery section used by Home and Find a Model."""
+    nl_widget_key = f"{key_prefix}_nl_input"
+    if nl_widget_key not in st.session_state:
+        st.session_state[nl_widget_key] = st.session_state.get("discovery_prompt_text", "")
+
+    st.markdown("### What do you need an AI model for?")
+    st.caption(
+        "Describe your goal in plain English — mention your task, budget, daily usage, or needs like coding, PDF reading, or images. "
+        "We translate your description into transparent filters and match models strictly against our live registry."
+    )
+
+    ex_cols = st.columns(len(_EXAMPLE_DISCOVERY_PROMPTS))
+    for i, (short_lbl, full_prompt) in enumerate(_EXAMPLE_DISCOVERY_PROMPTS):
+        with ex_cols[i]:
+            st.button(
+                short_lbl,
+                key=f"{key_prefix}_ex_prompt_{i}",
+                on_click=_set_discovery_example,
+                args=(nl_widget_key, full_prompt),
+                use_container_width=True,
+                help=full_prompt,
+            )
+
+    prompt_val = st.text_area(
+        "Describe what you need in plain English:",
+        key=nl_widget_key,
+        height=88 if compact else 104,
+        placeholder="Example: I need an AI for Python coding, summarizing 50-page PDFs, and answering 200 messages/day for under $15/month.",
+        label_visibility="collapsed",
+    )
+    st.session_state["discovery_prompt_text"] = prompt_val
+
+    b_col1, b_col2, _ = st.columns([1.6, 1.3, 3.1])
+    with b_col1:
+        find_clicked = st.button("Find My Models", key=f"{key_prefix}_find_models_btn", type="primary", use_container_width=True)
+    with b_col2:
+        if st.button("Clear", key=f"{key_prefix}_clear_nl_btn", use_container_width=True):
+            st.session_state["discovery_prompt_text"] = ""
+            st.session_state[nl_widget_key] = ""
+            st.session_state.pop("discovery_params", None)
+            st.session_state.pop("discovery_meta", None)
+            st.session_state.pop("discovery_results", None)
+            st.rerun()
+
+    if find_clicked:
+        cleaned = (prompt_val or "").strip()
+        if len(cleaned) < 3:
+            st.warning("Please write a short sentence (at least 3 characters) or click one of the example buttons above.")
+        else:
+            with st.spinner("Understanding your needs and checking matching AI models..."):
+                req = interpret_natural_language(cleaned, active_currency=st.session_state.currency)
+            st.session_state["discovery_params"] = {
+                "intended_task": req.intended_task,
+                "monthly_budget": req.monthly_budget,
+                "budget_currency": req.budget_currency,
+                "max_price_per_1m": req.max_price_per_1m,
+                "daily_requests": int(req.expected_daily_requests),
+                "avg_input_tokens": int(req.avg_input_tokens),
+                "avg_output_tokens": int(req.avg_output_tokens),
+                "min_context_tokens": int(req.min_context_tokens),
+                "required_capabilities": list(req.required_capabilities),
+                "reasoning_required": bool(req.reasoning_required),
+                "priority": req.priority,
+            }
+            st.session_state["discovery_meta"] = {
+                "interpreter_source": req.interpreter_source,
+                "status_message": req.status_message,
+                "budget_assumed": req.budget_assumed,
+                "usage_assumed": req.usage_assumed,
+                "notes": req.notes,
+            }
+            st.session_state.pop("discovery_last_sig", None)
+
+    d_params = st.session_state.get("discovery_params")
+    d_meta = st.session_state.get("discovery_meta")
+    if not d_params:
+        return
+
+    curr_info = CURRENCIES.get(st.session_state.currency, CURRENCIES["USD ($)"])
+    sym = curr_info["symbol"]
+
+    # Review & Edit Interpreted Requirements
+    src_badge = (
+        '<span class="nexus-badge badge-lime">AI Prompt Interpreter (Gemini)</span>'
+        if (d_meta or {}).get("interpreter_source") == "gemini"
+        else '<span class="nexus-badge badge-neutral">Instant Smart Parser</span>'
+    )
+    render_html(
+        f'<div style="display:flex;align-items:center;gap:10px;margin:10px 0 6px 0;">'
+        f'<span style="font-size:1.0rem;font-weight:700;color:#F8FAFC;">Interpreted Requirements (Editable)</span>'
+        f'{src_badge}</div>'
+    )
+    if d_meta and d_meta.get("status_message"):
+        st.caption(d_meta["status_message"])
+
+    assumed_notes = []
+    if d_meta and d_meta.get("budget_assumed"):
+        assumed_notes.append("Monthly budget: No hard cap assumed (showing best overall matches unless you enter a monthly cap below).")
+    if d_meta and d_meta.get("usage_assumed"):
+        assumed_notes.append(
+            f"Monthly usage estimate: Assumed {d_params['daily_requests']} req/day "
+            f"(~{d_params['avg_input_tokens']:,} in / {d_params['avg_output_tokens']:,} out tokens per request) because volume wasn't specified."
+        )
+    if assumed_notes:
+        st.info(" **Transparent Assumptions:** " + " ".join(assumed_notes))
+
+    with st.expander("Review & Edit Interpreted Requirements", expanded=not compact):
+        ed1, ed2, ed3 = st.columns(3)
+        with ed1:
+            sel_task_edit = st.selectbox(
+                "Main Goal",
+                VALID_USE_CASES,
+                index=VALID_USE_CASES.index(d_params["intended_task"]) if d_params["intended_task"] in VALID_USE_CASES else 0,
+                format_func=lambda x: USE_CASE_LABELS.get(x, x.title()),
+                key=f"{key_prefix}_ed_task",
+            )
+            sel_prio_edit = st.selectbox(
+                "Priority",
+                VALID_PRIORITIES,
+                index=VALID_PRIORITIES.index(d_params["priority"]) if d_params["priority"] in VALID_PRIORITIES else 1,
+                format_func=lambda x: _PRIORITY_LABELS.get(x, x.replace("_", " ").title()),
+                key=f"{key_prefix}_ed_prio",
+            )
+        with ed2:
+            no_budget_cap = st.checkbox(
+                "No fixed monthly budget limit",
+                value=(d_params.get("monthly_budget") is None),
+                key=f"{key_prefix}_ed_nobudget",
+            )
+            budget_edit_val = None
+            if not no_budget_cap:
+                default_b = float(d_params.get("monthly_budget") if d_params.get("monthly_budget") is not None else 20.0)
+                budget_edit_val = st.number_input(
+                    f"Monthly Budget Cap ({curr_info['code']} {sym})",
+                    min_value=0.0,
+                    max_value=100000.0,
+                    value=float(default_b),
+                    step=1.0,
+                    key=f"{key_prefix}_ed_budget",
+                )
+            ctx_choices = [0, 32000, 128000, 200000, 1000000]
+            cur_ctx = int(d_params.get("min_context_tokens") or 0)
+            if cur_ctx not in ctx_choices:
+                ctx_choices.append(cur_ctx)
+                ctx_choices.sort()
+            ctx_edit = st.selectbox(
+                "Minimum Reading Memory",
+                ctx_choices,
+                index=ctx_choices.index(cur_ctx),
+                format_func=lambda x: "Any size" if x == 0 else f"{format_context(x)} tokens",
+                key=f"{key_prefix}_ed_ctx",
+            )
+        with ed3:
+            daily_req_edit = st.number_input(
+                "Daily Requests",
+                min_value=1,
+                max_value=5000000,
+                value=int(d_params.get("daily_requests") or 100),
+                step=25,
+                key=f"{key_prefix}_ed_daily",
+            )
+            caps_edit = st.multiselect(
+                "Required Features",
+                VALID_CAPABILITIES,
+                default=[c for c in (d_params.get("required_capabilities") or []) if c in VALID_CAPABILITIES],
+                key=f"{key_prefix}_ed_caps",
+            )
+            reason_edit = st.checkbox(
+                "Require Dedicated Step-by-Step Reasoning",
+                value=bool(d_params.get("reasoning_required")),
+                key=f"{key_prefix}_ed_reason",
+            )
+
+        if st.button("Apply Edited Filters", key=f"{key_prefix}_apply_ed_btn", type="primary"):
+            st.session_state["discovery_params"] = {
+                "intended_task": sel_task_edit,
+                "monthly_budget": budget_edit_val,
+                "budget_currency": st.session_state.currency,
+                "max_price_per_1m": None if no_budget_cap else d_params.get("max_price_per_1m"),
+                "daily_requests": int(daily_req_edit),
+                "avg_input_tokens": int(d_params.get("avg_input_tokens") or 1500),
+                "avg_output_tokens": int(d_params.get("avg_output_tokens") or 500),
+                "min_context_tokens": int(ctx_edit),
+                "required_capabilities": list(caps_edit),
+                "reasoning_required": bool(reason_edit),
+                "priority": sel_prio_edit,
+            }
+            st.session_state.pop("discovery_last_sig", None)
+            st.rerun()
+
+    # Re-query live registry whenever parameters, currency, or limit change
+    d_params = st.session_state["discovery_params"]
+    cur_sig = (
+        d_params["intended_task"],
+        d_params.get("monthly_budget"),
+        d_params.get("max_price_per_1m"),
+        int(d_params.get("min_context_tokens") or 0),
+        tuple(sorted(d_params.get("required_capabilities") or [])),
+        bool(d_params.get("reasoning_required")),
+        d_params.get("priority", "balanced"),
+        int(d_params.get("daily_requests") or 100),
+        int(d_params.get("avg_input_tokens") or 1500),
+        int(d_params.get("avg_output_tokens") or 500),
+        st.session_state.currency,
+        int(max_results),
+    )
+    if st.session_state.get("discovery_last_sig") != cur_sig or "discovery_results" not in st.session_state:
+        res_payload = data.discover_models(
+            intended_task=d_params["intended_task"],
+            budget_currency=st.session_state.currency,
+            monthly_budget=d_params.get("monthly_budget"),
+            max_price_per_1m=d_params.get("max_price_per_1m"),
+            min_context_tokens=int(d_params.get("min_context_tokens") or 0),
+            required_capabilities=d_params.get("required_capabilities") or [],
+            reasoning_required=bool(d_params.get("reasoning_required")),
+            priority=d_params.get("priority", "balanced"),
+            daily_requests=int(d_params.get("daily_requests") or 100),
+            avg_input_tokens=int(d_params.get("avg_input_tokens") or 1500),
+            avg_output_tokens=int(d_params.get("avg_output_tokens") or 500),
+            limit=max_results,
+        )
+        st.session_state["discovery_results"] = res_payload
+        st.session_state["discovery_last_sig"] = cur_sig
+
+    res_payload = st.session_state.get("discovery_results") or {}
+    matches = res_payload.get("results") or []
+    task_label = USE_CASE_LABELS.get(d_params["intended_task"], d_params["intended_task"].title())
+
+    st.markdown(f"#### Top Recommended AI Models for {task_label} ({len(matches)} shown)")
+    usage_cap = (
+        f"Estimated monthly bill assumes {res_payload.get('daily_requests', 100):,} requests/day "
+        f"(~{res_payload.get('avg_input_tokens', 1500):,} input + {res_payload.get('avg_output_tokens', 500):,} output tokens/request = "
+        f"{res_payload.get('est_input_m', 0):.2f}M in / {res_payload.get('est_output_m', 0):.2f}M out per month)."
+    )
+    _render_discovery_result_cards(
+        matches,
+        sym=curr_info["symbol"],
+        key_prefix=f"{key_prefix}_nl",
+        monthly_budget=d_params.get("monthly_budget"),
+        usage_caption=usage_cap,
+    )
+    if matches:
+        _render_export_bar(matches, "nexus_ai_discovery_matches", f"{key_prefix}_nl_export")
+
 
 def page_matcher():
     render_header(
         "matcher",
         "Find a Model",
-        "Find the right AI model for your needs and budget — answer a few simple questions below.",
+        "Describe what you need in plain English — or use manual filters — to get transparent AI model matches with monthly cost estimates.",
         help_title="Quick Tip for Beginners",
         help_desc="1M tokens is roughly 750,000 words, and Reading Memory (Context Window) is how much text the AI can read at once. All matches come directly from live pricing and evaluation data."
     )
     render_recent_history_sidebar()
+
+    # Comparison Tray Shortcut Banner if >= 2 models queued
+    if len(st.session_state.compare_list) >= 2:
+        c_msg, c_btn = st.columns([4, 1.5])
+        with c_msg:
+            st.info(f"You have **{len(st.session_state.compare_list)}** models ready in your side-by-side comparison list.")
+        with c_btn:
+            if st.button("Compare Selected →", key="matcher_goto_compare_btn", use_container_width=True):
+                st.switch_page(nav_pages["compare"])
+
+    finder_mode = st.radio(
+        "How would you like to find a model?",
+        ["Describe in Plain English (Recommended)", "Configure Filters Manually"],
+        horizontal=True,
+        key="matcher_finder_mode",
+    )
+
+    if finder_mode == "Describe in Plain English (Recommended)":
+        _render_intelligent_discovery(key_prefix="matcher", max_results=5, compact=False)
+        return
 
     _, _, uc_options = data.get_filter_options()
     uc_lookup = {label: db_name for label, db_name in _FRIENDLY_USE_CASES if db_name in uc_options}
@@ -2147,113 +2816,12 @@ def page_matcher():
         st.session_state.matcher_currency = st.session_state.currency
         st.session_state["_matcher_last_sig"] = _cur_query_sig
 
-    # Comparison Tray Shortcut Banner if >= 2 models queued
-    if len(st.session_state.compare_list) >= 2:
-        c_msg, c_btn = st.columns([4, 1.5])
-        with c_msg:
-            st.info(f"You have **{len(st.session_state.compare_list)}** models ready in your side-by-side comparison list.")
-        with c_btn:
-            if st.button("Compare Selected →", key="matcher_goto_compare_btn", use_container_width=True):
-                st.switch_page(nav_pages["compare"])
-
     matches = st.session_state.matcher_results or []
     sym = curr_info["symbol"]
 
     if matches:
-        best_m = matches[0]
-        st.markdown(
-            f"#### Recommended Models for {friendly_task} ({len(matches)} found)",
-        )
-        for idx, m in enumerate(matches):
-            in_cost = float(m.get("Input / 1M") or 0.0)
-            out_cost = float(m.get("Output / 1M") or 0.0)
-            est_monthly = float(m.get("Estimated Monthly Cost") or 0.0)
-            suit = float(m.get("Suitability Score") or 0.0)
-            suit_pct = min(100, max(0, int(round(suit * 100))))
-            m_ctx = format_context(m.get("Context"))
-            is_best = (idx == 0)
-            best_cls = "best-card" if is_best else ""
-            best_tag = '<span class="nexus-badge badge-lime">Best Overall Match</span>' if is_best else ""
-
-            cost_disp = "Free" if m.get("Is Free") else f"{sym}{est_monthly:,.2f}"
-            cost_suffix = "" if m.get("Is Free") else ' <span style="font-size: 0.72rem; color: #94A3B8; font-family: var(--font-sans); font-weight: normal;">/ mo est.</span>'
-
-            bench_txt = m.get("Top Benchmark") or "Not benchmarked yet"
-            prov = m.get("Benchmark Provenance") or "Unavailable"
-            if prov == "Official":
-                prov_badge = '<span class="nexus-badge badge-lime">Official Benchmark</span>'
-            elif prov == "Seeded Sample":
-                prov_badge = '<span class="nexus-badge badge-neutral">Seeded Sample</span>'
-            else:
-                prov_badge = '<span class="nexus-badge badge-low">Not benchmarked yet</span>'
-
-            rating_val = m.get("Avg Rating")
-            rating_str = f"★ {rating_val:.2f} / 5" if rating_val else "No user reviews yet"
-
-            caps_list = m.get("Capabilities") or ["General Text"]
-            cap_pills = "".join(
-                f'<span class="nexus-badge badge-neutral" style="font-size: 0.72rem;">{c}</span>'
-                for c in caps_list
-            )
-            match_reason = m.get("Match Reason") or f"{suit_pct}% suitability match for {task_needed}."
-
-            card_html = f"""
-            <div class="nexus-match-card {best_cls}">
-                <div class="nexus-match-header">
-                    <div>
-                        <div class="nexus-match-title">{m['Model']} {best_tag}</div>
-                        <div style="font-size: 0.84rem; color: #A9B4C7; margin-top: 3px;">
-                            {m['Provider']} · Reading Window: <strong>{m_ctx} tokens</strong> · Rating: <strong>{rating_str}</strong>
-                        </div>
-                    </div>
-                    <div style="text-align: right;">
-                        <div class="nexus-match-cost">{cost_disp}{cost_suffix}</div>
-                        <div style="font-size: 0.72rem; color: #94A3B8; font-family: var(--font-mono);">
-                            {sym}{in_cost:.3f} in / {sym}{out_cost:.3f} out per 1M
-                        </div>
-                    </div>
-                </div>
-                <div style="font-size: 0.86rem; color: #E2E8F0; background: rgba(56, 189, 248, 0.08); border-left: 3px solid #38BDF8; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px;">
-                    <strong>Why it matches:</strong> {match_reason}
-                </div>
-                <div style="margin-bottom: 10px;">
-                    <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: #A9B4C7; margin-bottom: 4px;">
-                        <span>Task Suitability Match</span>
-                        <span style="color: #F8FAFC; font-weight: 600;">{suit_pct}% ({suit:.2f} / 1.00)</span>
-                    </div>
-                    <div class="nexus-bar-track">
-                        <div class="nexus-bar-fill" style="width: {suit_pct}%;"></div>
-                    </div>
-                </div>
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                    <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
-                        {cap_pills}
-                    </div>
-                    <div style="display: flex; gap: 6px; align-items: center; font-size: 0.78rem; color: #CBD5E1;">
-                        <span><strong>Benchmark:</strong> {bench_txt}</span>
-                        {prov_badge}
-                    </div>
-                </div>
-            </div>
-            """
-            render_html(card_html)
-
-            act1, act2, _ = st.columns([1.3, 1.4, 3.8])
-            with act1:
-                in_cmp = m["version_id"] in st.session_state.compare_list
-                cmp_lbl = "✓ Added to Compare" if in_cmp else "+ Add to Compare"
-                if st.button(cmp_lbl, key=f"match_cmp_btn_{m['version_id']}_{idx}", use_container_width=True):
-                    if not in_cmp:
-                        st.session_state.compare_list = ([m["version_id"]] + st.session_state.compare_list)[:4]
-                        st.toast(f"Added {m['Model']} to Compare.")
-                        st.rerun()
-                    else:
-                        st.switch_page(nav_pages["compare"])
-            with act2:
-                if st.button("View Model Details →", key=f"match_prof_btn_{m['version_id']}_{idx}", use_container_width=True):
-                    st.session_state.selected_models = m["version_id"]
-                    st.switch_page(nav_pages["profile"])
-
+        st.markdown(f"#### Recommended Models for {friendly_task} ({len(matches)} found)")
+        _render_discovery_result_cards(matches, sym=sym, key_prefix="match_manual")
         _render_export_bar(matches, "nexus_recommended_models", "matcher_export")
     else:
         st.warning("No models matched all of your criteria. Try raising the maximum budget slightly, setting reading memory to Any, or removing extra feature filters.")
@@ -2464,6 +3032,21 @@ def page_analytics():
             key="analytics_group_by_sel"
         )
 
+    an_suite_id = 1
+    if sel_report == "Cost vs Performance":
+        an_suites = data.get_benchmark_suites() or []
+        if an_suites:
+            an_suite_map = {s["name"]: int(s["benchmark_id"]) for s in an_suites}
+            pref_s = "SWE-bench Verified" if "SWE-bench Verified" in an_suite_map else list(an_suite_map.keys())[0]
+            sel_an_suite = st.selectbox(
+                "Benchmark Suite for Cost vs Performance:",
+                list(an_suite_map.keys()),
+                index=list(an_suite_map.keys()).index(pref_s),
+                key="analytics_cost_perf_suite_sel",
+                help="Plots only models that have a real recorded score on this single comparable benchmark suite.",
+            )
+            an_suite_id = an_suite_map[sel_an_suite]
+
     # Presets Row (Save / Load Report Presets in session_state)
     ps_c1, ps_c2, ps_c3, ps_c4 = st.columns([2, 1.2, 1.2, 2.5])
     with ps_c1:
@@ -2503,7 +3086,7 @@ def page_analytics():
     # --------------------------------------------------------------------------
     rep_rows, rep_kpis, rep_meta = data.get_analytics(
         report_type=sel_report,
-        filters={"labs": an_labs, "group_by": an_group},
+        filters={"labs": an_labs, "group_by": an_group, "suite_id": an_suite_id},
         currency=st.session_state.currency
     )
 
@@ -2538,6 +3121,13 @@ def page_analytics():
     if rep_rows:
         df_chart = pd.DataFrame(rep_rows)
         st.markdown(f"##### {sel_report} Visualization")
+        rep_desc = data.ANALYTICS_REPORTS.get(sel_report, "")
+        if sel_report == "Cost vs Performance":
+            st.caption(f"{rep_desc} — Only models with verified scores on this benchmark suite are plotted (missing models are omitted rather than estimated).")
+        elif sel_report == "Historical Pricing Trends":
+            st.caption(f"{rep_desc} — Shows models with 2+ recorded snapshots in pricing history.")
+        elif rep_desc:
+            st.caption(rep_desc)
 
         if rep_meta.get("type") == "scatter":
             x_field = rep_meta.get("x")
@@ -2794,48 +3384,54 @@ def page_welcome():
 # WORKSPACE 0: HOME (CALM LANDING & GUIDED DISCOVERY HUB)
 # ==============================================================================
 def page_home():
-    """Clear, calm, beginner-friendly Home screen communicating purpose in under 10 seconds."""
+    """Clear, calm, beginner-friendly Home screen with instant Natural-Language AI Discovery."""
     render_header(
         "home",
         "Find the Right AI Model for Your Needs.",
-        "Explore, compare, and discover AI models based on their capabilities, performance, and pricing. Make informed decisions without searching through multiple providers.",
+        "Explore, compare, and discover AI models based on their capabilities, performance, and pricing — without digging through dozens of provider sites.",
         show_currency=True,
     )
     render_recent_history_sidebar()
 
     render_html("""
-    <div class="nexus-onboard-hero" style="margin-bottom: 20px;">
-        <div class="nexus-hero-eyebrow">FIND THE RIGHT AI MODEL FOR YOUR NEEDS AND BUDGET</div>
+    <div class="nexus-onboard-hero" style="margin-bottom: 18px;">
+        <div class="nexus-hero-eyebrow">209 AI MODELS · 9 PROVIDERS · TRANSPARENT COST &amp; BENCHMARK MATCHING</div>
         <div style="font-size: 1.05rem; font-weight: 600; color: #F8FAFC; margin-bottom: 6px;">
-            One clear place to compare 209 AI models from OpenAI, Google, Anthropic, Meta, DeepSeek, Mistral, Qwen, xAI, and Cohere.
+            Start in plain English, or follow a guided path: Home → Find a Model → Compare → Estimate Cost → Choose.
         </div>
         <p style="font-size: 0.90rem; color: #CBD5E1; line-height: 1.55; margin: 0;">
-            Not sure which AI fits coding, writing, research, or customer support — or how much it will cost each month?
-            Use the guided finder for instant recommendations, or browse every model yourself.
+            Tell us what you want to build or accomplish below. We turn your sentence into editable filters, estimate your monthly bill, and explain why each model fits.
         </p>
     </div>
     """)
 
-    cta1, cta2, _ = st.columns([1.4, 1.4, 3.2])
+    # Embedded Intelligent Discovery Box right on Home
+    _render_intelligent_discovery(key_prefix="home", max_results=4, compact=True)
+
+    st.divider()
+    cta1, cta2, cta3, _ = st.columns([1.4, 1.4, 1.4, 1.8])
     with cta1:
-        if st.button("Find My AI Model", key="home_find_model_cta", type="primary", use_container_width=True):
+        if st.button("Open Full Finder", key="home_find_model_cta", type="primary", use_container_width=True):
             st.switch_page(nav_pages["matcher"])
     with cta2:
         if st.button("Explore All Models", key="home_explore_models_cta", use_container_width=True):
             st.switch_page(nav_pages["directory"])
+    with cta3:
+        if st.button("Compare Models", key="home_compare_cta", use_container_width=True):
+            st.switch_page(nav_pages["compare"])
 
     st.write("")
     render_stat_cards()
 
     # 3 Plain-English User Journeys
-    st.markdown("#### What Would You Like to Do?")
+    st.markdown("#### Guided Paths Across NEXUS AI")
     j1, j2, j3 = st.columns(3)
     with j1:
         render_html("""
         <div class="nexus-onboard-card nexus-accent-0" style="min-height: 126px;">
-            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">1. Get Personalized Recommendations</div>
+            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">1. Describe or Filter Your Goal</div>
             <div class="nexus-onboard-card-desc">
-                Tell us your task (Coding, Writing, Research, Math, Support, or Images) and your budget. We explain why each model fits.
+                Use plain English or manual controls for Coding, Writing, Research, Math, Support, or Images — with strengths, limits, and budget fit.
             </div>
         </div>
         """)
@@ -2846,7 +3442,7 @@ def page_home():
         <div class="nexus-onboard-card nexus-accent-1" style="min-height: 126px;">
             <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">2. Compare Models Side-by-Side</div>
             <div class="nexus-onboard-card-desc">
-                Put 2 to 4 AI models next to each other and instantly see differences in cost, reading memory, and benchmark scores.
+                Put 2 to 4 AI models next to each other to check cost differences, reading memory, limitations, and benchmark scores.
             </div>
         </div>
         """)
@@ -2857,7 +3453,7 @@ def page_home():
         <div class="nexus-onboard-card nexus-accent-4" style="min-height: 126px;">
             <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">3. Estimate Your Monthly Cost</div>
             <div class="nexus-onboard-card-desc">
-                Enter how many messages you send each day to preview your monthly &amp; yearly cost in your preferred currency.
+                Pick a preset (1,000 or 10,000 messages/mo) or enter custom usage to preview your per-request and monthly bill.
             </div>
         </div>
         """)
@@ -3333,51 +3929,74 @@ def page_profile_settings():
 # ==============================================================================
 # WORKSPACE 11: COST CALCULATOR SIMULATOR
 # ==============================================================================
+def _apply_calc_preset() -> None:
+    preset = st.session_state.get("calc_preset_sel", "Custom")
+    presets_map = {
+        "1,000 req/mo (~33/day)": (33, 500, 200),
+        "10,000 req/mo (~333/day)": (333, 500, 200),
+        "100,000 req/mo (~3,333/day)": (3333, 800, 300),
+    }
+    if preset in presets_map:
+        d_req, in_t, out_t = presets_map[preset]
+        st.session_state["calc_daily_requests"] = d_req
+        st.session_state["calc_avg_in_tokens"] = in_t
+        st.session_state["calc_avg_out_tokens"] = out_t
+
+
 def page_calculator():
     render_header(
         "calculator",
         "Monthly Cost Calculator",
-        "Estimate your monthly & yearly AI costs in plain numbers. Just enter how much you plan to use it below.",
+        "Estimate your per-request, monthly, and yearly AI costs in plain numbers. Pick a quick scenario or enter your own daily usage.",
         help_title="How Cost Calculator Works",
         help_desc="Enter your expected daily messages and message length (about 1.3 words per token) to compare monthly AI bills."
     )
 
-    # ---- Inputs ----
+    # ---- Scenario Presets ----
     st.markdown("#### Usage Parameters")
+    st.selectbox(
+        "Quick Usage Scenario (Optional):",
+        ["Custom", "1,000 req/mo (~33/day)", "10,000 req/mo (~333/day)", "100,000 req/mo (~3,333/day)"],
+        key="calc_preset_sel",
+        on_change=_apply_calc_preset,
+        help="Pick a common monthly traffic tier to prefill realistic daily request & token counts.",
+    )
+
     c1, c2, c3 = st.columns(3)
     with c1:
         daily_requests = st.number_input(
             "Daily Requests",
             min_value=1, max_value=10_000_000, value=1_000, step=100,
-            help="How many API calls you expect per day"
+            key="calc_daily_requests",
+            help="How many API calls you expect per day (monthly total = Daily Requests × 30)"
         )
     with c2:
         avg_input_tokens = st.number_input(
             "Avg Input Tokens / Request",
             min_value=10, max_value=200_000, value=500, step=100,
-            help="Average prompt length in tokens"
+            key="calc_avg_in_tokens",
+            help="Average prompt length in tokens (~1.3 tokens per English word)"
         )
     with c3:
         avg_output_tokens = st.number_input(
             "Avg Output Tokens / Request",
             min_value=10, max_value=50_000, value=200, step=50,
+            key="calc_avg_out_tokens",
             help="Average response length in tokens"
         )
 
-    f1, f2 = st.columns([2, 1])
+    f1, f2, f3 = st.columns([2, 2.5, 1.3])
     with f1:
         all_providers, _, _ = data.get_filter_options()
         sel_provider = st.selectbox("Filter by Provider (optional):", ["All"] + all_providers, key="calc_provider_sel")
-    with f2:
+    with f3:
         st.write("")
         st.write("")
         free_only = st.checkbox("Show Free Models Only", value=False, key="calc_free_toggle")
 
-    st.divider()
-
     # ---- Calculation (delegated to backend data_layer) ----
     calc_currency = st.session_state.get("currency", "USD ($)")
-    rows = data.calculate_model_costs(
+    all_rows = data.calculate_model_costs(
         daily_requests=daily_requests,
         avg_input_tokens=avg_input_tokens,
         avg_output_tokens=avg_output_tokens,
@@ -3386,11 +4005,26 @@ def page_calculator():
         free_only=free_only,
     )
 
+    with f2:
+        model_names_avail = [r["Model"] for r in all_rows]
+        sel_models_cmp = st.multiselect(
+            "Compare Specific Models (optional):",
+            model_names_avail,
+            default=[],
+            placeholder="All matching models",
+            key="calc_specific_models",
+        )
+
+    rows = [r for r in all_rows if r["Model"] in sel_models_cmp] if sel_models_cmp else all_rows
+
+    st.divider()
+
     if not rows:
         st.info("No models match the selected filters.")
         return
 
-    st.markdown(f"#### Cost Estimates ({calc_currency}) — {len(rows)} Models  ·  {daily_requests:,} req/day  ·  {avg_input_tokens:,} in / {avg_output_tokens:,} out tokens")
+    monthly_reqs = int(daily_requests) * 30
+    st.markdown(f"#### Cost Estimates ({calc_currency}) — {len(rows)} Models  ·  {monthly_reqs:,} req/mo ({daily_requests:,}/day)  ·  {avg_input_tokens:,} in / {avg_output_tokens:,} out")
 
     # ---- Summary KPIs ----
     cheapest = rows[0]
@@ -3421,16 +4055,20 @@ def page_calculator():
                 alt.value("#2DD4BF"),
                 alt.value("#38BDF8"),
             ),
-            tooltip=["Model", "Provider", "Monthly Cost", "Yearly Cost"],
+            tooltip=["Model", "Provider", "Cost / Request", "Input Cost / mo", "Output Cost / mo", "Monthly Cost", "Yearly Cost"],
         )
         .properties(height=max(320, len(chart_rows) * 28), title="Monthly Cost (cheapest 25)")
     )
     st.altair_chart(apply_altair_dark_theme(bar), use_container_width=True)
-    st.caption("🩵 Mint Teal = Free tier  ·  💙 Electric Cyan = Paid")
+    st.caption(
+        "🩵 Mint Teal = Free tier  ·  💙 Electric Cyan = Paid  ·  "
+        "Assumes 30 days/month. Actual provider invoices vary with prompt length, caching, and tier limits."
+    )
 
     # ---- Full Table ----
     st.markdown("#### Full Results Table")
-    df_table = pd.DataFrame(rows)[["Model", "Provider", "Input / 1M", "Output / 1M", "Monthly Cost", "Yearly Cost"]]
+    table_cols = ["Model", "Provider", "Input / 1M", "Output / 1M", "Cost / Request", "Input Cost / mo", "Output Cost / mo", "Monthly Cost", "Yearly Cost"]
+    df_table = pd.DataFrame(rows)[[c for c in table_cols if c in rows[0]]]
     st.dataframe(df_table, use_container_width=True, hide_index=True)
 
     # ---- Export (login required) ----
