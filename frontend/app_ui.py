@@ -11,6 +11,8 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 import altair as alt
+import importlib
+import inspect
 import time
 
 # Centralized Data Layer & Styling
@@ -22,6 +24,15 @@ from frontend.styles import (
     format_country, format_context,
     CHART_PALETTE
 )
+
+# Refresh cached backend modules automatically after Streamlit Cloud hot-deploys
+if "required_capabilities" not in inspect.signature(data.get_recommendations).parameters:
+    import backend.services.backend_service as _bs_mod
+    import backend.services as _services_mod
+    importlib.reload(_bs_mod)
+    importlib.reload(_services_mod)
+    importlib.reload(data)
+    importlib.reload(auth)
 
 
 def render_html(html_str: str):
@@ -2109,15 +2120,30 @@ def page_matcher():
         st.session_state.currency,
     )
     if run_match or st.session_state.matcher_results is None or st.session_state.get("_matcher_last_sig") != _cur_query_sig:
-        st.session_state.matcher_results = data.get_recommendations(
-            use_case=task_needed,
-            budget_cap=budget_cap,
-            min_context=context_req,
-            currency=st.session_state.currency,
-            required_capabilities=extra_reqs,
-            est_input_m=est_in_m,
-            est_output_m=est_out_m,
-        )
+        _rec_params = inspect.signature(data.get_recommendations).parameters
+        if "required_capabilities" in _rec_params:
+            _recs = data.get_recommendations(
+                use_case=task_needed,
+                budget_cap=budget_cap,
+                min_context=context_req,
+                currency=st.session_state.currency,
+                required_capabilities=extra_reqs,
+                est_input_m=est_in_m,
+                est_output_m=est_out_m,
+            )
+        else:
+            _recs = data.get_recommendations(
+                use_case=task_needed,
+                budget_cap=budget_cap,
+                min_context=context_req,
+                currency=st.session_state.currency,
+            )
+            for _r in _recs:
+                _in_c = float(_r.get("Input / 1M") or 0.0)
+                _out_c = float(_r.get("Output / 1M") or 0.0)
+                _r.setdefault("Estimated Monthly Cost", round((est_in_m * _in_c) + (est_out_m * _out_c), 2))
+                _r.setdefault("Is Free", bool(_in_c == 0 and _out_c == 0))
+        st.session_state.matcher_results = _recs
         st.session_state.matcher_currency = st.session_state.currency
         st.session_state["_matcher_last_sig"] = _cur_query_sig
 
