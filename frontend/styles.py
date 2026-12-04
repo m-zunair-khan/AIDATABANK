@@ -12,8 +12,27 @@ Cohesive "Ink + Acid Lime" dark theme per design specification:
 - Consistent 16-24px spacing, max-width ~1200px
 """
 
+import base64
+from pathlib import Path
+from typing import Any
 import streamlit as st
 import altair as alt
+
+
+def _load_bg_data_uri() -> str:
+    """Loads the compressed WebP backdrop artwork as an inline base64 CSS url()."""
+    bg_path = Path(__file__).resolve().parent / "assets" / "nexus_bg.webp"
+    if not bg_path.exists():
+        return ""
+    try:
+        encoded = base64.b64encode(bg_path.read_bytes()).decode("ascii")
+        return f'url("data:image/webp;base64,{encoded}")'
+    except Exception:
+        return ""
+
+
+_BG_IMAGE_URL = _load_bg_data_uri()
+_BG_LAYER = f", {_BG_IMAGE_URL} center center / cover no-repeat fixed" if _BG_IMAGE_URL else ""
 
 THEME_CSS = """
 <style>
@@ -21,19 +40,22 @@ THEME_CSS = """
 
     /* Global Root Variables */
     :root {
-        --bg-main: #0B0C0A;
-        --bg-surface: #11140F;
-        --bg-card: #131512;
-        --bg-card-hover: #181B16;
-        --border-subtle: #242722;
-        --border-hover: rgba(200,241,105,0.4);
+        --bg-main: #070A12;
+        --bg-surface: rgba(13, 17, 28, 0.84);
+        --bg-card: rgba(15, 20, 32, 0.78);
+        --bg-card-hover: rgba(20, 27, 44, 0.90);
+        --border-subtle: rgba(148, 163, 184, 0.16);
+        --border-hover: rgba(56, 189, 248, 0.55);
         --accent-lime: #C8F169;
-        --accent-lime-soft: #B4D957;
+        --accent-cyan: #38BDF8;
+        --accent-violet: #A78BFA;
+        --accent-emerald: #34D399;
+        --accent-pink: #F472B6;
         --accent-amber: #F5B94A;
         --accent-rose: #FF6B6B;
-        --text-primary: #EDEFE9;
-        --text-secondary: #A3A89C;
-        --text-muted: #6B6E66;
+        --text-primary: #F1F5F9;
+        --text-secondary: #A9B4C7;
+        --text-muted: #6E7B91;
         --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         --font-mono: 'JetBrains Mono', monospace;
     }
@@ -47,39 +69,63 @@ THEME_CSS = """
     }
 
     .stApp {
-        background: radial-gradient(900px 500px at 85% -10%, rgba(200,241,105,0.14), transparent 60%),
-                    radial-gradient(700px 500px at -10% 110%, rgba(200,241,105,0.06), transparent 60%),
-                    linear-gradient(180deg, #0B0C0A, #0E100C);
+        background:
+            radial-gradient(950px 520px at 88% -8%, rgba(56, 189, 248, 0.22), transparent 62%),
+            radial-gradient(820px 520px at -8% 12%, rgba(167, 139, 250, 0.18), transparent 62%),
+            radial-gradient(760px 480px at 92% 96%, rgba(244, 114, 182, 0.16), transparent 62%),
+            radial-gradient(700px 460px at 8% 92%, rgba(200, 241, 105, 0.14), transparent 62%),
+            linear-gradient(180deg, rgba(7, 10, 18, 0.58) 0%, rgba(9, 13, 24, 0.68) 100%)__BG_LAYER__;
+        background-color: #070A12;
         background-attachment: fixed;
         color: var(--text-primary);
+        position: relative;
+    }
+
+    /* Subtle breathing multi-color ambient aurora overlay */
+    .stApp::before {
+        content: "";
+        position: fixed;
+        inset: -10%;
+        pointer-events: none;
+        z-index: 0;
+        background:
+            radial-gradient(520px 360px at 18% 22%, rgba(56, 189, 248, 0.11), transparent 70%),
+            radial-gradient(480px 340px at 84% 30%, rgba(167, 139, 250, 0.10), transparent 70%),
+            radial-gradient(520px 340px at 76% 82%, rgba(200, 241, 105, 0.08), transparent 70%),
+            radial-gradient(440px 320px at 20% 80%, rgba(244, 114, 182, 0.08), transparent 70%);
+        animation: nexusAuroraDrift 14s ease-in-out infinite alternate;
     }
 
     /* Modern Top Navigation & Header */
     [data-testid="stHeader"] {
-        background: #0B0C0A !important;
-        border-bottom: 1px solid #242722 !important;
+        background: rgba(8, 12, 22, 0.80) !important;
+        backdrop-filter: blur(14px) !important;
+        -webkit-backdrop-filter: blur(14px) !important;
+        border-bottom: 1px solid rgba(56, 189, 248, 0.24) !important;
+        box-shadow: 0 4px 24px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(200, 241, 105, 0.14) !important;
     }
 
     [data-testid="stHeader"] nav a,
     [data-testid="stHeader"] button {
-        color: #A3A89C !important;
+        color: #A9B4C7 !important;
         font-family: var(--font-sans) !important;
         font-size: 0.86rem !important;
         font-weight: 500 !important;
-        border-radius: 6px !important;
-        transition: all 0.15s ease !important;
+        border-radius: 7px !important;
+        transition: all 0.18s ease !important;
     }
 
     [data-testid="stHeader"] nav a:hover,
     [data-testid="stHeader"] button:hover {
-        color: #EDEFE9 !important;
-        background: rgba(200,241,105,0.06) !important;
+        color: #F8FAFC !important;
+        background: rgba(56, 189, 248, 0.12) !important;
     }
 
     [data-testid="stHeader"] nav a[aria-current="page"],
     [data-testid="stHeader"] nav a[data-active="true"] {
         color: #C8F169 !important;
-        background: rgba(200,241,105,0.12) !important;
+        background: linear-gradient(90deg, rgba(200, 241, 105, 0.16), rgba(56, 189, 248, 0.14)) !important;
+        border: 1px solid rgba(200, 241, 105, 0.28) !important;
         font-weight: 600 !important;
     }
 
@@ -93,11 +139,28 @@ THEME_CSS = """
 
     /* Sidebar */
     [data-testid="stSidebar"] {
-        background: #080907 !important;
-        border-right: 1px solid #242722 !important;
+        background: linear-gradient(180deg, rgba(9, 13, 24, 0.90) 0%, rgba(12, 16, 30, 0.88) 100%) !important;
+        backdrop-filter: blur(16px) !important;
+        -webkit-backdrop-filter: blur(16px) !important;
+        border-right: 1px solid rgba(56, 189, 248, 0.20) !important;
     }
 
     /* Modern Keyframe Animations (GPU-accelerated, zero layout shift) */
+    @keyframes nexusAuroraDrift {
+        0% {
+            transform: translate3d(-1.5%, -1%, 0) scale(1);
+            opacity: 0.75;
+        }
+        50% {
+            transform: translate3d(1.5%, 1%, 0) scale(1.04);
+            opacity: 1;
+        }
+        100% {
+            transform: translate3d(-1%, 1.5%, 0) scale(1.01);
+            opacity: 0.82;
+        }
+    }
+
     @keyframes nexusFadeSlideUp {
         0% {
             opacity: 0;
@@ -116,12 +179,14 @@ THEME_CSS = """
 
     @keyframes nexusDiamondPulse {
         0%, 100% {
-            text-shadow: 0 0 8px rgba(200, 241, 105, 0.35);
-            transform: scale(1);
+            color: #C8F169;
+            text-shadow: 0 0 10px rgba(200, 241, 105, 0.55), 0 0 22px rgba(56, 189, 248, 0.35);
+            transform: scale(1) rotate(0deg);
         }
         50% {
-            text-shadow: 0 0 18px rgba(200, 241, 105, 0.75);
-            transform: scale(1.08);
+            color: #38BDF8;
+            text-shadow: 0 0 14px rgba(56, 189, 248, 0.85), 0 0 26px rgba(167, 139, 250, 0.55);
+            transform: scale(1.12) rotate(12deg);
         }
     }
 
@@ -142,79 +207,84 @@ THEME_CSS = """
     .nexus-brand-diamond {
         display: inline-block;
         color: #C8F169;
-        font-size: 1.28rem;
+        font-size: 1.32rem;
         font-weight: 800;
-        animation: nexusDiamondPulse 3.2s ease-in-out infinite;
+        animation: nexusDiamondPulse 3.8s ease-in-out infinite;
     }
 
     .nexus-brand-wordmark {
-        background: linear-gradient(90deg, #EDEFE9 0%, #C8F169 50%, #EDEFE9 100%);
-        background-size: 200% auto;
+        background: linear-gradient(90deg, #C8F169 0%, #38BDF8 28%, #A78BFA 56%, #F472B6 82%, #C8F169 100%);
+        background-size: 240% auto;
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
-        font-size: 1.22rem;
-        font-weight: 700;
+        font-size: 1.26rem;
+        font-weight: 800;
         letter-spacing: -0.02em;
-        animation: nexusAmbientGlow 6s ease-in-out infinite;
+        animation: nexusAmbientGlow 6.5s ease-in-out infinite;
     }
 
     /* Page Titles */
     .nexus-page-title {
-        font-size: 24px;
-        font-weight: 600;
-        color: #EDEFE9;
+        font-size: 26px;
+        font-weight: 700;
+        background: linear-gradient(90deg, #F8FAFC 0%, #D9F99D 48%, #7DD3FC 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
         letter-spacing: -0.02em;
         margin: 0;
-        line-height: 1.2;
+        line-height: 1.25;
         animation: nexusFadeSlideUp 0.38s cubic-bezier(0.16, 1, 0.3, 1) backwards;
     }
 
     .nexus-page-desc {
         font-size: 14px;
-        color: #A3A89C;
+        color: #B4C0D3;
         margin-top: 4px;
         margin-bottom: 16px;
-        line-height: 1.4;
+        line-height: 1.45;
         animation: nexusFadeSlideUp 0.44s cubic-bezier(0.16, 1, 0.3, 1) backwards;
     }
 
     /* Dismissible Info Box */
     .nexus-help-box {
-        background: linear-gradient(90deg, rgba(200,241,105,0.05) 0%, #131512 45%);
-        border: 1px solid #242722;
-        border-left: 3px solid #C8F169;
-        border-radius: 8px;
+        background: linear-gradient(90deg, rgba(56, 189, 248, 0.12) 0%, rgba(167, 139, 250, 0.08) 45%, rgba(15, 20, 32, 0.80) 100%);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border: 1px solid rgba(56, 189, 248, 0.25);
+        border-left: 3.5px solid #38BDF8;
+        border-radius: 10px;
         padding: 12px 16px;
         margin-bottom: 18px;
         display: flex;
         justify-content: space-between;
         align-items: center;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
         animation: nexusFadeSlideUp 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards;
-        transition: border-color 0.2s ease, box-shadow 0.2s ease;
+        transition: border-color 0.22s ease, box-shadow 0.22s ease;
     }
 
     .nexus-help-box:hover {
-        border-color: rgba(200, 241, 105, 0.38);
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+        border-color: rgba(200, 241, 105, 0.45);
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5), 0 0 18px rgba(56, 189, 248, 0.14);
     }
 
     .nexus-help-title {
-        font-size: 0.86rem;
+        font-size: 0.88rem;
         font-weight: 600;
-        color: #EDEFE9;
+        color: #F1F5F9;
         margin-bottom: 2px;
     }
 
     .nexus-help-desc {
         font-size: 0.80rem;
-        color: #A3A89C;
+        color: #B4C0D3;
         line-height: 1.4;
     }
 
-    /* Inputs, Selectboxes & Textareas with Lime Focus Ring */
+    /* Inputs, Selectboxes & Textareas with Vibrant Cyan-Lime Focus Ring */
     input[type="text"], input[type="number"], textarea, .stSelectbox [data-baseweb="select"] {
-        background-color: #131512 !important;
-        border: 1px solid #242722 !important;
+        background-color: rgba(15, 20, 32, 0.84) !important;
+        border: 1px solid rgba(148, 163, 184, 0.22) !important;
         border-radius: 8px !important;
         color: var(--text-primary) !important;
         font-family: var(--font-sans) !important;
@@ -224,30 +294,30 @@ THEME_CSS = """
 
     input[type="text"]:focus, input[type="number"]:focus, textarea:focus,
     .stSelectbox [data-baseweb="select"]:focus-within {
-        border-color: #C8F169 !important;
+        border-color: #38BDF8 !important;
         outline: none !important;
-        box-shadow: 0 0 0 2px rgba(200,241,105,0.3) !important;
+        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.32) !important;
     }
 
     /* Buttons */
     button[kind="primary"], .stButton > button[kind="primary"] {
-        background: #C8F169 !important;
-        border: 1px solid #C8F169 !important;
+        background: linear-gradient(135deg, #C8F169 0%, #4ADE80 55%, #38BDF8 100%) !important;
+        border: 1px solid rgba(200, 241, 105, 0.7) !important;
         border-radius: 8px !important;
-        color: #0B0C0A !important;
-        font-weight: 600 !important;
+        color: #060911 !important;
+        font-weight: 700 !important;
         font-size: 0.88rem !important;
         padding: 0.45rem 1.1rem !important;
-        box-shadow: none !important;
-        transition: all 0.15s ease !important;
+        box-shadow: 0 4px 14px rgba(56, 189, 248, 0.18) !important;
+        transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
     }
 
     button[kind="primary"]:hover, .stButton > button[kind="primary"]:hover {
-        background: #D4F67F !important;
-        border-color: #D4F67F !important;
-        color: #0B0C0A !important;
+        background: linear-gradient(135deg, #D9F99D 0%, #6EE7B7 55%, #7DD3FC 100%) !important;
+        border-color: #D9F99D !important;
+        color: #060911 !important;
         transform: translateY(-1.5px) !important;
-        box-shadow: 0 6px 18px rgba(200, 241, 105, 0.28) !important;
+        box-shadow: 0 8px 22px rgba(56, 189, 248, 0.30), 0 0 16px rgba(200, 241, 105, 0.28) !important;
     }
 
     button[kind="primary"]:active, .stButton > button:active {
@@ -255,10 +325,11 @@ THEME_CSS = """
     }
 
     button[kind="secondary"], .stButton > button {
-        background: #1C1F1A !important;
-        border: 1px solid #242722 !important;
+        background: rgba(17, 23, 38, 0.82) !important;
+        backdrop-filter: blur(8px) !important;
+        border: 1px solid rgba(148, 163, 184, 0.20) !important;
         border-radius: 8px !important;
-        color: #EDEFE9 !important;
+        color: #E2E8F0 !important;
         font-weight: 500 !important;
         font-size: 0.86rem !important;
         padding: 0.45rem 1rem !important;
@@ -266,43 +337,43 @@ THEME_CSS = """
     }
 
     button[kind="secondary"]:hover, .stButton > button:hover {
-        background: #181B16 !important;
-        border-color: rgba(200,241,105,0.45) !important;
-        color: #EDEFE9 !important;
+        background: rgba(25, 34, 56, 0.92) !important;
+        border-color: rgba(56, 189, 248, 0.55) !important;
+        color: #F8FAFC !important;
         transform: translateY(-1.5px) !important;
-        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45) !important;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), 0 0 12px rgba(56, 189, 248, 0.18) !important;
     }
 
-    /* Streamlit Tabs: Only active tab is lime; inactive tabs neutral gray */
+    /* Streamlit Tabs: Colorful Active Pill & Gradient Accent */
     .stTabs [data-baseweb="tab-list"] {
         gap: 8px;
         background: transparent;
-        border-bottom: 1px solid #242722;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.18);
         padding-bottom: 2px;
         margin-bottom: 16px;
     }
 
     .stTabs [data-baseweb="tab"] {
-        background: transparent !important;
-        color: #A3A89C !important;
+        background: rgba(15, 20, 32, 0.45) !important;
+        color: #A9B4C7 !important;
         font-weight: 500 !important;
         font-size: 0.88rem !important;
         padding: 8px 16px !important;
-        border-radius: 6px !important;
+        border-radius: 8px 8px 4px 4px !important;
         border: 1px solid transparent !important;
         border-bottom: 2px solid transparent !important;
-        transition: all 0.15s ease !important;
+        transition: all 0.18s ease !important;
     }
 
     .stTabs [data-baseweb="tab"]:hover {
-        color: #EDEFE9 !important;
-        background: rgba(255, 255, 255, 0.03) !important;
+        color: #F8FAFC !important;
+        background: rgba(56, 189, 248, 0.10) !important;
     }
 
     .stTabs [aria-selected="true"] {
-        background: rgba(200,241,105,0.08) !important;
-        border-bottom: 2px solid #C8F169 !important;
-        color: #C8F169 !important;
+        background: linear-gradient(90deg, rgba(200, 241, 105, 0.15), rgba(56, 189, 248, 0.14)) !important;
+        border-bottom: 2.5px solid #38BDF8 !important;
+        color: #E2F8B5 !important;
         font-weight: 600 !important;
     }
 
@@ -310,57 +381,63 @@ THEME_CSS = """
         animation: nexusFadeIn 0.28s ease-out;
     }
 
-    /* Native Metrics & Expanders Polished Cards */
+    /* Native Metrics & Expanders Polished Glass Cards */
     [data-testid="stMetric"] {
-        background: #131512;
-        border: 1px solid #242722;
-        border-radius: 8px;
+        background: linear-gradient(160deg, rgba(18, 25, 42, 0.82) 0%, rgba(12, 16, 28, 0.84) 100%);
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-top: 2px solid rgba(56, 189, 248, 0.45);
+        border-radius: 10px;
         padding: 12px 14px;
         transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
         animation: nexusFadeSlideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
     }
 
     [data-testid="stMetric"]:hover {
-        border-color: rgba(200, 241, 105, 0.45);
+        border-color: rgba(56, 189, 248, 0.6);
         transform: translateY(-2px);
-        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55), 0 0 14px rgba(56, 189, 248, 0.16);
     }
 
     [data-testid="stExpander"] {
-        border: 1px solid #242722 !important;
-        border-radius: 8px !important;
-        background: #11140F !important;
+        border: 1px solid rgba(148, 163, 184, 0.18) !important;
+        border-radius: 10px !important;
+        background: rgba(14, 19, 31, 0.78) !important;
+        backdrop-filter: blur(10px) !important;
         transition: border-color 0.2s ease !important;
     }
 
     [data-testid="stExpander"]:hover {
-        border-color: rgba(200, 241, 105, 0.35) !important;
+        border-color: rgba(167, 139, 250, 0.45) !important;
     }
 
     /* Slider track */
     .stSlider [data-baseweb="slider"] {
-        color: #C8F169 !important;
+        color: #38BDF8 !important;
     }
 
     /* Code blocks */
     code, pre {
         font-family: var(--font-mono) !important;
-        background-color: #0A0B09 !important;
-        border: 1px solid #242722 !important;
-        border-radius: 6px !important;
-        color: #D4D6CE !important;
+        background-color: rgba(8, 11, 20, 0.90) !important;
+        border: 1px solid rgba(56, 189, 248, 0.20) !important;
+        border-radius: 8px !important;
+        color: #E2E8F0 !important;
     }
 
-    /* Stat Cards: One Row, Equal Height, Short Labels, Large Mono Numbers */
+    /* Stat Cards: One Row, Equal Height, Colorful Signature Accents */
     .nexus-kpi-card {
-        background: linear-gradient(180deg, #151813 0%, #111310 100%);
-        border: 1px solid #242722;
-        border-radius: 8px;
+        background: linear-gradient(160deg, rgba(18, 24, 39, 0.82) 0%, rgba(12, 16, 27, 0.86) 100%);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-top: 2.5px solid #C8F169;
+        border-radius: 10px;
         padding: 12px 14px;
         display: flex;
         flex-direction: column;
         justify-content: center;
-        min-height: 74px;
+        min-height: 76px;
         position: relative;
         cursor: default;
         animation: nexusFadeSlideUp 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards;
@@ -368,11 +445,33 @@ THEME_CSS = """
     }
 
     .nexus-kpi-card:hover {
-        border-color: rgba(200,241,105,0.6) !important;
-        background: #161A13 !important;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7), 0 0 12px rgba(200, 241, 105, 0.15) !important;
-        transform: translateY(-2px);
+        border-color: rgba(200, 241, 105, 0.65) !important;
+        background: rgba(22, 30, 48, 0.92) !important;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.7), 0 0 16px rgba(200, 241, 105, 0.22) !important;
+        transform: translateY(-2.5px);
     }
+
+    /* Multi-color per-card palette hooks (0..5) for KPI & Insight cards */
+    .nexus-accent-0 { border-top-color: #C8F169 !important; background: linear-gradient(160deg, rgba(200, 241, 105, 0.08) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
+    .nexus-accent-1 { border-top-color: #34D399 !important; background: linear-gradient(160deg, rgba(52, 211, 153, 0.08) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
+    .nexus-accent-2 { border-top-color: #38BDF8 !important; background: linear-gradient(160deg, rgba(56, 189, 248, 0.09) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
+    .nexus-accent-3 { border-top-color: #F5B94A !important; background: linear-gradient(160deg, rgba(245, 185, 74, 0.08) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
+    .nexus-accent-4 { border-top-color: #A78BFA !important; background: linear-gradient(160deg, rgba(167, 139, 250, 0.09) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
+    .nexus-accent-5 { border-top-color: #F472B6 !important; background: linear-gradient(160deg, rgba(244, 114, 182, 0.09) 0%, rgba(13, 17, 29, 0.84) 65%) !important; }
+
+    .nexus-accent-0:hover { border-color: rgba(200, 241, 105, 0.70) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(200, 241, 105, 0.24) !important; }
+    .nexus-accent-1:hover { border-color: rgba(52, 211, 153, 0.70) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(52, 211, 153, 0.24) !important; }
+    .nexus-accent-2:hover { border-color: rgba(56, 189, 248, 0.75) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(56, 189, 248, 0.26) !important; }
+    .nexus-accent-3:hover { border-color: rgba(245, 185, 74, 0.75) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(245, 185, 74, 0.24) !important; }
+    .nexus-accent-4:hover { border-color: rgba(167, 139, 250, 0.75) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(167, 139, 250, 0.26) !important; }
+    .nexus-accent-5:hover { border-color: rgba(244, 114, 182, 0.75) !important; box-shadow: 0 10px 26px rgba(0,0,0,0.7), 0 0 18px rgba(244, 114, 182, 0.26) !important; }
+
+    .nexus-accent-0 .nexus-kpi-val, .nexus-accent-0 .nexus-insight-val { color: #E2F8B5; }
+    .nexus-accent-1 .nexus-kpi-val, .nexus-accent-1 .nexus-insight-val { color: #A7F3D0; }
+    .nexus-accent-2 .nexus-kpi-val, .nexus-accent-2 .nexus-insight-val { color: #BAE6FD; }
+    .nexus-accent-3 .nexus-kpi-val, .nexus-accent-3 .nexus-insight-val { color: #FDE68A; }
+    .nexus-accent-4 .nexus-kpi-val, .nexus-accent-4 .nexus-insight-val { color: #DDD6FE; }
+    .nexus-accent-5 .nexus-kpi-val, .nexus-accent-5 .nexus-insight-val { color: #FBCFE8; }
 
     .nexus-kpi-label-row {
         display: flex;
@@ -439,36 +538,36 @@ THEME_CSS = """
     }
 
     .badge-neutral {
-        background: #1C1F1A;
-        border: 1px solid #242722;
-        color: #EDEFE9;
+        background: rgba(30, 41, 59, 0.72);
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        color: #E2E8F0;
     }
 
     .badge-lime {
-        background: rgba(200,241,105,0.12);
-        border: 1px solid rgba(200,241,105,0.4);
-        color: #C8F169;
+        background: rgba(200, 241, 105, 0.14);
+        border: 1px solid rgba(200, 241, 105, 0.45);
+        color: #D9F99D;
         font-weight: 600;
     }
 
     .badge-high {
-        background: rgba(255,107,107,0.12);
-        border: 1px solid rgba(255,107,107,0.4);
-        color: #FF6B6B;
+        background: rgba(255, 107, 107, 0.14);
+        border: 1px solid rgba(255, 107, 107, 0.45);
+        color: #FF8787;
         font-weight: 600;
     }
 
     .badge-med {
-        background: rgba(245,185,74,0.12);
-        border: 1px solid rgba(245,185,74,0.4);
-        color: #F5B94A;
+        background: rgba(245, 185, 74, 0.14);
+        border: 1px solid rgba(245, 185, 74, 0.45);
+        color: #FCD34D;
         font-weight: 600;
     }
 
     .badge-low {
-        background: #1C1F1A;
-        border: 1px solid #242722;
-        color: #A3A89C;
+        background: rgba(56, 189, 248, 0.10);
+        border: 1px solid rgba(56, 189, 248, 0.25);
+        color: #BAE6FD;
     }
 
     /* Tooltip styles */
@@ -498,9 +597,12 @@ THEME_CSS = """
 
     /* Cards view in directory */
     .nexus-model-card {
-        background: linear-gradient(180deg, #141712 0%, #111310 100%);
-        border: 1px solid #242722;
-        border-radius: 8px;
+        background: linear-gradient(160deg, rgba(18, 25, 42, 0.80) 0%, rgba(12, 16, 28, 0.86) 100%);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-left: 3px solid rgba(56, 189, 248, 0.55);
+        border-radius: 10px;
         padding: 16px;
         margin-bottom: 14px;
         animation: nexusFadeSlideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
@@ -508,8 +610,8 @@ THEME_CSS = """
     }
 
     .nexus-model-card:hover {
-        border-color: rgba(200,241,105,0.5);
-        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55), 0 0 12px rgba(200, 241, 105, 0.1);
+        border-color: rgba(56, 189, 248, 0.65);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6), 0 0 18px rgba(56, 189, 248, 0.18);
         transform: translateY(-3px);
     }
 
@@ -525,37 +627,40 @@ THEME_CSS = """
 
     /* Checkbox styling inside Streamlit Dataframe */
     [data-testid="stDataFrame"] input[type="checkbox"] {
-        accent-color: #C8F169 !important;
+        accent-color: #38BDF8 !important;
     }
 
     [data-testid="stDataFrame"] {
-        border: 1px solid #242722 !important;
-        border-radius: 8px !important;
-        background: #11140F !important;
-        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45) !important;
+        border: 1px solid rgba(56, 189, 248, 0.20) !important;
+        border-radius: 10px !important;
+        background: rgba(13, 18, 30, 0.84) !important;
+        backdrop-filter: blur(10px) !important;
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45) !important;
         transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
     }
 
     [data-testid="stDataFrame"]:hover {
-        border-color: rgba(200, 241, 105, 0.35) !important;
-        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6) !important;
+        border-color: rgba(56, 189, 248, 0.45) !important;
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6), 0 0 16px rgba(56, 189, 248, 0.12) !important;
     }
 
     /* Nexus Styled Matrix & Leaderboard Table */
     .nexus-table-container {
         width: 100%;
         overflow-x: auto;
-        border: 1px solid #242722;
-        border-radius: 8px;
-        background: #11140F;
+        border: 1px solid rgba(56, 189, 248, 0.22);
+        border-radius: 10px;
+        background: rgba(13, 18, 30, 0.84);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
         margin-bottom: 20px;
-        box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
         transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
 
     .nexus-table-container:hover {
-        border-color: rgba(200, 241, 105, 0.35);
-        box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+        border-color: rgba(56, 189, 248, 0.45);
+        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6), 0 0 16px rgba(56, 189, 248, 0.12);
     }
 
     .nexus-table {
@@ -566,14 +671,14 @@ THEME_CSS = """
     }
 
     .nexus-table th {
-        background: #161914;
-        color: #A3A89C;
+        background: linear-gradient(90deg, rgba(22, 31, 52, 0.96), rgba(18, 25, 42, 0.96));
+        color: #BAE6FD;
         font-weight: 600;
         font-size: 0.74rem;
         text-transform: uppercase;
         letter-spacing: 0.06em;
         padding: 13px 16px;
-        border-bottom: 1px solid #242722;
+        border-bottom: 1px solid rgba(56, 189, 248, 0.25);
         position: sticky;
         top: 0;
         z-index: 2;
@@ -585,8 +690,8 @@ THEME_CSS = """
 
     .nexus-table td {
         padding: 13px 16px;
-        border-bottom: 1px solid #1A1D17;
-        color: #EDEFE9;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.10);
+        color: #F1F5F9;
         font-size: 0.88rem;
         vertical-align: middle;
         transition: background 0.15s ease;
@@ -595,7 +700,7 @@ THEME_CSS = """
     .nexus-table td.num {
         font-family: var(--font-mono);
         text-align: right;
-        color: #EDEFE9;
+        color: #F1F5F9;
     }
 
     .nexus-table tr:last-child td {
@@ -607,17 +712,17 @@ THEME_CSS = """
     }
 
     .nexus-table tbody tr:hover td {
-        background: #1C2019;
+        background: rgba(56, 189, 248, 0.09);
     }
 
     .nexus-table tbody tr:hover td:first-child {
-        box-shadow: inset 3px 0 0 #C8F169;
+        box-shadow: inset 3.5px 0 0 #38BDF8;
     }
 
     .nexus-table td.winner-cell {
         color: #C8F169;
         font-weight: 600;
-        background: rgba(200, 241, 105, 0.06);
+        background: rgba(200, 241, 105, 0.08);
     }
 
     /* Rank Pills */
@@ -658,27 +763,29 @@ THEME_CSS = """
 
     /* Suite Info Dossier Card */
     .nexus-suite-banner {
-        background: #131512;
-        border: 1px solid #242722;
-        border-left: 3px solid #C8F169;
-        border-radius: 8px;
+        background: linear-gradient(90deg, rgba(167, 139, 250, 0.12) 0%, rgba(15, 20, 32, 0.84) 65%);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border: 1px solid rgba(167, 139, 250, 0.25);
+        border-left: 3.5px solid #A78BFA;
+        border-radius: 10px;
         padding: 16px 20px;
         margin-bottom: 18px;
     }
 
     .nexus-bar-track {
-        background: #1C1F1A;
-        border: 1px solid #242722;
-        border-radius: 4px;
-        height: 6px;
+        background: rgba(20, 27, 44, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-radius: 6px;
+        height: 7px;
         width: 100%;
         overflow: hidden;
     }
 
     .nexus-bar-fill {
-        background: linear-gradient(90deg, #99C537, #C8F169);
-        height: 6px;
-        border-radius: 4px;
+        background: linear-gradient(90deg, #38BDF8 0%, #34D399 52%, #C8F169 100%);
+        height: 7px;
+        border-radius: 6px;
         transform-origin: left center;
         animation: nexusBarGrow 0.65s cubic-bezier(0.16, 1, 0.3, 1);
     }
@@ -686,10 +793,11 @@ THEME_CSS = """
     .winner-badge {
         display: inline-flex;
         align-items: center;
-        background: rgba(200, 241, 105, 0.15);
+        background: rgba(200, 241, 105, 0.16);
         color: #C8F169;
-        border-radius: 4px;
-        padding: 1px 6px;
+        border: 1px solid rgba(200, 241, 105, 0.35);
+        border-radius: 5px;
+        padding: 1px 7px;
         font-size: 0.72rem;
         font-weight: 600;
         margin-left: 6px;
@@ -697,13 +805,16 @@ THEME_CSS = """
 
     /* Executive Verdict & Strategic Recommendation Box */
     .nexus-verdict-box {
-        background: linear-gradient(180deg, #161914 0%, #11140F 100%);
-        border: 1px solid #242722;
+        background: linear-gradient(125deg, rgba(56, 189, 248, 0.12) 0%, rgba(167, 139, 250, 0.08) 45%, rgba(15, 20, 32, 0.86) 100%);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(56, 189, 248, 0.28);
         border-left: 4px solid #C8F169;
-        border-radius: 8px;
+        border-radius: 10px;
         padding: 18px 22px;
         margin-top: 20px;
         margin-bottom: 24px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     }
 
     .nexus-verdict-header {
@@ -714,26 +825,26 @@ THEME_CSS = """
     }
 
     .nexus-verdict-tag {
-        background: rgba(200, 241, 105, 0.15);
-        border: 1px solid rgba(200, 241, 105, 0.4);
-        color: #C8F169;
+        background: linear-gradient(90deg, rgba(200, 241, 105, 0.22), rgba(56, 189, 248, 0.20));
+        border: 1px solid rgba(200, 241, 105, 0.45);
+        color: #E2F8B5;
         font-size: 0.72rem;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.06em;
-        padding: 2px 8px;
-        border-radius: 4px;
+        padding: 2px 9px;
+        border-radius: 5px;
     }
 
     .nexus-verdict-title {
         font-size: 1.05rem;
         font-weight: 700;
-        color: #EDEFE9;
+        color: #F8FAFC;
     }
 
     .nexus-verdict-body {
         font-size: 0.88rem;
-        color: #CCCFC7;
+        color: #CBD5E1;
         line-height: 1.55;
     }
 
@@ -746,19 +857,24 @@ THEME_CSS = """
     }
 
     .nexus-winner-item {
-        background: linear-gradient(180deg, #151813 0%, #121410 100%);
-        border: 1px solid #242722;
-        border-top: 3px solid #C8F169;
-        border-radius: 8px;
+        background: linear-gradient(160deg, rgba(56, 189, 248, 0.08) 0%, rgba(14, 19, 32, 0.84) 70%);
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-top: 3px solid #38BDF8;
+        border-radius: 10px;
         padding: 14px 16px;
         animation: nexusFadeSlideUp 0.42s cubic-bezier(0.16, 1, 0.3, 1) backwards;
         transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
 
+    .nexus-winner-item:nth-child(2) { border-top-color: #C8F169; }
+    .nexus-winner-item:nth-child(3) { border-top-color: #A78BFA; }
+    .nexus-winner-item:nth-child(4) { border-top-color: #F472B6; }
+
     .nexus-winner-item:hover {
-        border-color: rgba(200, 241, 105, 0.5);
-        transform: translateY(-2px);
-        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
+        border-color: rgba(56, 189, 248, 0.55);
+        transform: translateY(-2.5px);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55), 0 0 16px rgba(56, 189, 248, 0.16);
     }
 
     .nexus-winner-label {
@@ -766,20 +882,20 @@ THEME_CSS = """
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.05em;
-        color: #A3A89C;
+        color: #94A3B8;
         margin-bottom: 4px;
     }
 
     .nexus-winner-name {
         font-size: 1.05rem;
         font-weight: 700;
-        color: #EDEFE9;
+        color: #F8FAFC;
         letter-spacing: -0.01em;
     }
 
     .nexus-winner-sub {
         font-size: 0.78rem;
-        color: #A3A89C;
+        color: #BAE6FD;
         margin-top: 2px;
         font-family: var(--font-mono);
     }
@@ -792,9 +908,11 @@ THEME_CSS = """
     }
 
     .nexus-compare-card {
-        background: #131512;
-        border: 1px solid #242722;
-        border-radius: 8px;
+        background: linear-gradient(165deg, rgba(18, 25, 42, 0.84) 0%, rgba(12, 16, 28, 0.88) 100%);
+        backdrop-filter: blur(12px);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-top: 2.5px solid #A78BFA;
+        border-radius: 10px;
         padding: 20px;
         display: flex;
         flex-direction: column;
@@ -802,14 +920,19 @@ THEME_CSS = """
         transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
 
+    .nexus-compare-card:nth-child(1) { border-top-color: #C8F169; }
+    .nexus-compare-card:nth-child(2) { border-top-color: #38BDF8; }
+    .nexus-compare-card:nth-child(3) { border-top-color: #A78BFA; }
+    .nexus-compare-card:nth-child(4) { border-top-color: #F472B6; }
+
     .nexus-compare-card:hover {
-        border-color: rgba(200, 241, 105, 0.48);
-        transform: translateY(-2px);
-        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+        border-color: rgba(56, 189, 248, 0.55);
+        transform: translateY(-2.5px);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(56, 189, 248, 0.14);
     }
 
     .nexus-compare-header {
-        border-bottom: 1px solid #242722;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.16);
         padding-bottom: 14px;
         margin-bottom: 14px;
     }
@@ -817,14 +940,14 @@ THEME_CSS = """
     .nexus-compare-title {
         font-size: 1.15rem;
         font-weight: 700;
-        color: #EDEFE9;
+        color: #F8FAFC;
         letter-spacing: -0.02em;
         margin-bottom: 4px;
     }
 
     .nexus-compare-meta {
         font-size: 0.80rem;
-        color: #A3A89C;
+        color: #A9B4C7;
     }
 
     .nexus-compare-section-title {
@@ -832,7 +955,7 @@ THEME_CSS = """
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.06em;
-        color: #6B6E66;
+        color: #7DD3FC;
         margin-top: 10px;
         margin-bottom: 6px;
     }
@@ -842,7 +965,7 @@ THEME_CSS = """
         justify-content: space-between;
         align-items: center;
         padding: 7px 0;
-        border-bottom: 1px solid #1A1D17;
+        border-bottom: 1px solid rgba(148, 163, 184, 0.10);
         font-size: 0.86rem;
     }
 
@@ -851,12 +974,12 @@ THEME_CSS = """
     }
 
     .nexus-compare-label {
-        color: #A3A89C;
+        color: #A9B4C7;
     }
 
     .nexus-compare-val {
         font-family: var(--font-mono);
-        color: #EDEFE9;
+        color: #F1F5F9;
         font-weight: 600;
         display: flex;
         align-items: center;
@@ -873,23 +996,24 @@ THEME_CSS = """
     }
 
     .nexus-match-card {
-        background: #131512;
-        border: 1px solid #242722;
-        border-radius: 8px;
+        background: linear-gradient(160deg, rgba(18, 25, 42, 0.82) 0%, rgba(12, 16, 28, 0.86) 100%);
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-radius: 10px;
         padding: 18px 20px;
         animation: nexusFadeSlideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) backwards;
         transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
 
     .nexus-match-card:hover {
-        border-color: rgba(200, 241, 105, 0.48);
+        border-color: rgba(56, 189, 248, 0.55);
         transform: translateY(-2px);
-        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5);
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55), 0 0 16px rgba(56, 189, 248, 0.14);
     }
 
     .nexus-match-card.best-card {
         border-left: 4px solid #C8F169;
-        background: linear-gradient(90deg, rgba(200, 241, 105, 0.04) 0%, #131512 100%);
+        background: linear-gradient(90deg, rgba(200, 241, 105, 0.10) 0%, rgba(56, 189, 248, 0.06) 45%, rgba(14, 19, 32, 0.86) 100%);
     }
 
     .nexus-match-header {
@@ -904,7 +1028,7 @@ THEME_CSS = """
     .nexus-match-title {
         font-size: 1.1rem;
         font-weight: 700;
-        color: #EDEFE9;
+        color: #F8FAFC;
         display: flex;
         align-items: center;
         gap: 8px;
@@ -920,11 +1044,11 @@ THEME_CSS = """
     .nexus-savings-badge {
         display: inline-flex;
         align-items: center;
-        background: rgba(200, 241, 105, 0.12);
-        border: 1px solid rgba(200, 241, 105, 0.35);
-        color: #C8F169;
+        background: rgba(52, 211, 153, 0.15);
+        border: 1px solid rgba(52, 211, 153, 0.45);
+        color: #6EE7B7;
         padding: 2px 8px;
-        border-radius: 4px;
+        border-radius: 5px;
         font-size: 0.74rem;
         font-weight: 600;
         font-family: var(--font-mono);
@@ -939,18 +1063,24 @@ THEME_CSS = """
     }
 
     .nexus-spec-card {
-        background: #131512;
-        border: 1px solid #242722;
-        border-radius: 8px;
+        background: linear-gradient(160deg, rgba(18, 25, 42, 0.80) 0%, rgba(12, 16, 28, 0.85) 100%);
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-top: 2px solid rgba(56, 189, 248, 0.45);
+        border-radius: 10px;
         padding: 14px 16px;
         animation: nexusFadeSlideUp 0.38s cubic-bezier(0.16, 1, 0.3, 1) backwards;
         transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
     }
 
+    .nexus-spec-card:nth-child(4n+2) { border-top-color: rgba(200, 241, 105, 0.55); }
+    .nexus-spec-card:nth-child(4n+3) { border-top-color: rgba(167, 139, 250, 0.55); }
+    .nexus-spec-card:nth-child(4n+4) { border-top-color: rgba(244, 114, 182, 0.55); }
+
     .nexus-spec-card:hover {
-        border-color: rgba(200, 241, 105, 0.45);
+        border-color: rgba(56, 189, 248, 0.60);
         transform: translateY(-2px);
-        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.5), 0 0 14px rgba(56, 189, 248, 0.14);
     }
 
     .nexus-spec-card-label {
@@ -958,21 +1088,24 @@ THEME_CSS = """
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.05em;
-        color: #A3A89C;
+        color: #94A3B8;
         margin-bottom: 4px;
     }
 
     .nexus-spec-card-val {
         font-size: 1.05rem;
         font-weight: 600;
-        color: #EDEFE9;
+        color: #F8FAFC;
     }
 
     /* Analytics Insight Cards */
     .nexus-insight-card {
-        background: linear-gradient(180deg, #151813 0%, #111310 100%);
-        border: 1px solid #242722;
-        border-radius: 8px;
+        background: linear-gradient(160deg, rgba(18, 24, 39, 0.82) 0%, rgba(12, 16, 27, 0.86) 100%);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-top: 2.5px solid #38BDF8;
+        border-radius: 10px;
         padding: 16px 18px;
         min-height: 84px;
         position: relative;
@@ -982,10 +1115,10 @@ THEME_CSS = """
     }
 
     .nexus-insight-card:hover {
-        border-color: rgba(200, 241, 105, 0.6) !important;
-        background: #161A13 !important;
-        box-shadow: 0 8px 28px rgba(0, 0, 0, 0.7), 0 0 16px rgba(200, 241, 105, 0.15) !important;
-        transform: translateY(-2px);
+        border-color: rgba(56, 189, 248, 0.65) !important;
+        background: rgba(22, 30, 48, 0.92) !important;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7), 0 0 18px rgba(56, 189, 248, 0.22) !important;
+        transform: translateY(-2.5px);
     }
 
     .nexus-insight-label-row {
@@ -1000,15 +1133,15 @@ THEME_CSS = """
         font-weight: 600;
         text-transform: uppercase;
         letter-spacing: 0.05em;
-        color: #A3A89C;
+        color: #A9B4C7;
         margin-bottom: 0;
     }
 
     .nexus-card-info-badge {
         font-size: 0.70rem;
-        color: #6B6E66;
-        background: #1C1F1A;
-        border: 1px solid #242722;
+        color: #94A3B8;
+        background: rgba(30, 41, 59, 0.8);
+        border: 1px solid rgba(148, 163, 184, 0.25);
         border-radius: 50%;
         width: 17px;
         height: 17px;
@@ -1020,9 +1153,9 @@ THEME_CSS = """
 
     .nexus-insight-card:hover .nexus-card-info-badge,
     .nexus-kpi-card:hover .nexus-card-info-badge {
-        color: #0B0C0A !important;
-        background: #C8F169 !important;
-        border-color: #C8F169 !important;
+        color: #060911 !important;
+        background: #38BDF8 !important;
+        border-color: #38BDF8 !important;
         font-weight: 700 !important;
     }
 
@@ -1030,17 +1163,24 @@ THEME_CSS = """
         font-family: var(--font-mono);
         font-size: 1.4rem;
         font-weight: 700;
-        color: #EDEFE9;
+        color: #F8FAFC;
         letter-spacing: -0.02em;
     }
 
     .nexus-insight-desc {
         font-size: 0.76rem;
-        color: #6B6E66;
+        color: #94A3B8;
         margin-top: 3px;
     }
 
     /* Stacking Context Elevation: Hover tooltips are NEVER covered by adjacent cards, boxes or tabs */
+    [data-testid="stHorizontalBlock"]:has(.nexus-insight-card:hover),
+    [data-testid="stHorizontalBlock"]:has(.nexus-kpi-card:hover),
+    [data-testid="stHorizontalBlock"]:has(.nexus-spec-card:hover) {
+        z-index: 999999 !important;
+        position: relative !important;
+    }
+
     div[data-testid="column"]:has(.nexus-insight-card:hover),
     div[data-testid="column"]:has(.nexus-kpi-card:hover),
     div[data-testid="column"]:has(.nexus-spec-card:hover) {
@@ -1065,11 +1205,12 @@ THEME_CSS = """
         transform: translateX(-50%) translateY(4px);
         min-width: 220px;
         max-width: 280px;
-        background: #11140E;
-        border: 1px solid #C8F169;
-        border-radius: 8px;
+        background: rgba(11, 16, 28, 0.96);
+        backdrop-filter: blur(12px);
+        border: 1px solid #38BDF8;
+        border-radius: 10px;
         padding: 10px 14px;
-        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.95), 0 0 16px rgba(200, 241, 105, 0.2);
+        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.95), 0 0 18px rgba(56, 189, 248, 0.24);
         z-index: 99999999 !important;
         pointer-events: none;
         opacity: 0;
@@ -1085,7 +1226,7 @@ THEME_CSS = """
         transform: translateX(-50%);
         border-width: 6px;
         border-style: solid;
-        border-color: #C8F169 transparent transparent transparent;
+        border-color: #38BDF8 transparent transparent transparent;
     }
 
     /* Alignment adjustments for outer columns to prevent viewport clipping */
@@ -1126,7 +1267,7 @@ THEME_CSS = """
     .nexus-tooltip-hdr {
         font-size: 0.68rem;
         font-weight: 700;
-        color: #C8F169;
+        color: #38BDF8;
         letter-spacing: 0.08em;
         text-transform: uppercase;
         margin-bottom: 2px;
@@ -1135,29 +1276,29 @@ THEME_CSS = """
     .nexus-tooltip-title {
         font-size: 0.84rem;
         font-weight: 600;
-        color: #EDEFE9;
+        color: #F8FAFC;
         margin-bottom: 4px;
     }
 
     .nexus-tooltip-body {
         font-size: 0.76rem;
-        color: #CCCFC7;
+        color: #CBD5E1;
         line-height: 1.45;
     }
 
     /* Streamlit Dataframe modern overrides */
     [data-testid="stDataFrame"] div[role="columnheader"] {
-        background: #131512 !important;
+        background: rgba(18, 26, 44, 0.94) !important;
         font-size: 0.75rem !important;
         text-transform: uppercase !important;
         letter-spacing: 0.05em !important;
-        color: #A3A89C !important;
+        color: #BAE6FD !important;
         font-weight: 600 !important;
-        border-bottom: 1px solid #242722 !important;
+        border-bottom: 1px solid rgba(56, 189, 248, 0.25) !important;
     }
 
     [data-testid="stDataFrame"] div[role="row"]:hover {
-        background: #1C1F1A !important;
+        background: rgba(56, 189, 248, 0.10) !important;
     }
 
     /* Respect reduced-motion accessibility preference */
@@ -1172,10 +1313,10 @@ THEME_CSS = """
     /* Hide Streamlit default branding */
     #MainMenu, footer { visibility: hidden; }
 </style>
-"""
+""".replace("__BG_LAYER__", _BG_LAYER)
 
-# Series palette on dark (distinct, colorblind-safe) per specification
-CHART_PALETTE = ["#C8F169", "#5BC0EB", "#F5B94A", "#FF7A7A", "#A78BFA", "#2DD4BF"]
+# Series palette on dark (vibrant, colorblind-distinct) matching UI neon-glass theme
+CHART_PALETTE = ["#C8F169", "#38BDF8", "#A78BFA", "#F472B6", "#F5B94A", "#34D399"]
 
 ISO_COUNTRY_MAP = {
     "United States": "US", "United Kingdom": "GB", "France": "FR",
@@ -1215,30 +1356,30 @@ def apply_theme():
 
 
 def apply_altair_dark_theme(chart: alt.Chart) -> alt.Chart:
-    """Configures Altair charts to match the dark-first design system with minimum 12px text."""
+    """Configures Altair charts to match the dark-glass colorful design system with minimum 12px text."""
     return chart.configure(
         background="transparent"
     ).configure_view(
         stroke="transparent"
     ).configure_axis(
-        domainColor="#242722",
-        gridColor="rgba(36, 39, 34, 0.45)",
+        domainColor="rgba(148, 163, 184, 0.25)",
+        gridColor="rgba(56, 189, 248, 0.12)",
         gridDash=[2, 4],
-        labelColor="#A3A89C",
+        labelColor="#A9B4C7",
         labelFont="Inter, sans-serif",
         labelFontSize=12,
         labelLimit=350,
-        titleColor="#EDEFE9",
+        titleColor="#F1F5F9",
         titleFont="Inter, sans-serif",
         titleFontSize=13,
         titleFontWeight=500,
-        tickColor="#242722"
+        tickColor="rgba(148, 163, 184, 0.25)"
     ).configure_legend(
-        labelColor="#A3A89C",
+        labelColor="#A9B4C7",
         labelFont="Inter, sans-serif",
         labelFontSize=12,
         labelLimit=350,
-        titleColor="#EDEFE9",
+        titleColor="#F1F5F9",
         titleFont="Inter, sans-serif",
         titleFontSize=13
     )

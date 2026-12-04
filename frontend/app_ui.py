@@ -438,7 +438,7 @@ def render_stat_cards():
         with col:
             pos_cls = "nexus-card-pos-first" if idx == 0 else ("nexus-card-pos-last" if idx == len(cards) - 1 else "nexus-card-pos-mid")
             render_html(f"""
-            <div class="nexus-kpi-card {pos_cls}">
+            <div class="nexus-kpi-card nexus-accent-{idx % 6} {pos_cls}">
                 <div class="nexus-kpi-label-row">
                     <span class="nexus-kpi-label">{label}</span>
                     <span class="nexus-card-info-badge">ⓘ</span>
@@ -2387,7 +2387,7 @@ def page_analytics():
             with k_cols[idx]:
                 pos_cls = "nexus-card-pos-first" if idx == 0 else ("nexus-card-pos-last" if idx == len(rep_kpis) - 1 else "nexus-card-pos-mid")
                 render_html(f"""
-                <div class="nexus-insight-card {pos_cls}">
+                <div class="nexus-insight-card nexus-accent-{idx % 6} {pos_cls}">
                     <div class="nexus-insight-label-row">
                         <span class="nexus-insight-label">{k['label']}</span>
                         <span class="nexus-card-info-badge">ⓘ</span>
