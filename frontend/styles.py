@@ -693,29 +693,42 @@ THEME_CSS = """
         color: #BAE6FD;
     }
 
-    /* Tooltip styles */
+    /* Tooltip styles — beginner-friendly hover explanations */
     .nexus-term {
-        border-bottom: 1px dotted #6B6E66;
+        border-bottom: 1px dotted #38BDF8;
+        cursor: help;
+        position: relative;
+        display: inline-block;
+    }
+
+    .nexus-tip {
         cursor: help;
         position: relative;
     }
 
-    .nexus-term:hover::after {
+    .nexus-term:hover::after,
+    .nexus-tip:hover::after {
         content: attr(data-tooltip);
         position: absolute;
-        bottom: 125%;
+        bottom: calc(100% + 6px);
         left: 50%;
         transform: translateX(-50%);
-        background: #131512;
-        border: 1px solid #242722;
-        color: #EDEFE9;
-        padding: 6px 10px;
-        border-radius: 6px;
-        font-size: 0.74rem;
-        white-space: nowrap;
-        z-index: 1000;
+        width: max-content;
+        max-width: 280px;
+        background: rgba(12, 17, 30, 0.97);
+        border: 1px solid rgba(56, 189, 248, 0.55);
+        color: #F1F5F9;
+        padding: 8px 11px;
+        border-radius: 8px;
+        font-size: 0.76rem;
+        font-family: var(--font-sans);
+        font-weight: 400;
+        line-height: 1.42;
+        white-space: normal;
+        text-align: left;
+        z-index: 9999;
         pointer-events: none;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.75);
     }
 
     /* Cards view in directory */

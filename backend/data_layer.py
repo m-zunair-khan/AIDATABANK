@@ -871,11 +871,14 @@ def get_model(model_id: int, currency: str = "USD ($)") -> Optional[Dict[str, An
         })
 
     in_price_usd = float(profile.get("input_price_per_1m_tokens") or 0.0)
+    out_price_usd = float(profile.get("output_price_per_1m_tokens") or 0.0)
     in_price_conv = round(in_price_usd * rate, 3)
+    out_price_conv = round(out_price_usd * rate, 3)
 
     return {
         "profile": profile,
         "input_price_converted": in_price_conv,
+        "output_price_converted": out_price_conv,
         "currency_symbol": curr_info["symbol"],
         "capabilities": caps,
         "pricing_history": pricing_history,
