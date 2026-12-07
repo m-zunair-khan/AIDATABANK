@@ -517,8 +517,44 @@ def compare_models(
             if str(info.get("category") or "").lower() == "coding":
                 coding_leaders[m["version_name"]] = max(coding_leaders.get(m["version_name"], 0.0), pct)
 
+    # Compute benchmark + capability + balanced winner across all compared models
+    bench_scores_by_model: Dict[str, List[float]] = {m["version_name"]: [] for m in models_data}
+    for cr in chart_rows:
+        bench_scores_by_model.setdefault(cr["Model"], []).append(float(cr["Score_Pct"]))
+    avg_bench_by_model = {
+        nm: (sum(vals) / len(vals) if vals else 0.0)
+        for nm, vals in bench_scores_by_model.items()
+    }
+    bench_leader_name = max(avg_bench_by_model, key=lambda k: avg_bench_by_model[k]) if any(avg_bench_by_model.values()) else largest_ctx["version_name"]
+    bench_leader_score = round(avg_bench_by_model.get(bench_leader_name, 0.0), 1)
+
+    max_cost_val = max(float(m["monthly_cost"]) for m in models_data) or 1.0
+    max_ctx_val = max(int(m["context_length"] or 0) for m in models_data) or 1
+    balanced_scores: Dict[str, float] = {}
+    for m in models_data:
+        nm = m["version_name"]
+        b_norm = avg_bench_by_model.get(nm, 0.0) / 100.0
+        cap_norm = (
+            (1.0 if m.get("supports_tool_use") else 0.0)
+            + (1.0 if m.get("supports_reasoning") else 0.0)
+            + (1.0 if m.get("supports_vision") else 0.0)
+        ) / 3.0
+        ctx_norm = (int(m.get("context_length") or 0) / max_ctx_val)
+        cost_eff = 1.0 - (float(m["monthly_cost"]) / max_cost_val) if max_cost_val > 0 else 1.0
+        balanced_scores[nm] = (0.45 * b_norm) + (0.25 * cap_norm) + (0.15 * ctx_norm) + (0.15 * cost_eff)
+    balanced_winner_name = max(balanced_scores, key=lambda k: balanced_scores[k])
+
+    winners["bench_leader"] = bench_leader_name
+    winners["bench_leader_score"] = bench_leader_score
+    winners["balanced_winner"] = balanced_winner_name
+
     # Transparent "Which Model Should You Choose?" guidance
     choice_guidance: List[str] = []
+    if bench_leader_score > 0 and bench_leader_name != cheapest["version_name"]:
+        choice_guidance.append(
+            f"**Best overall capability & benchmark quality:** Choose **{bench_leader_name}** "
+            f"(avg {bench_leader_score:.1f}% across shared benchmarks) when accuracy and coding/reasoning quality matter most."
+        )
     choice_guidance.append(
         f"**Lowest estimated cost ({sym}{cheapest['monthly_cost']:,.2f}/mo):** Choose **{cheapest['version_name']}** "
         f"({sym}{cheapest['input_price_conv']:.3f}/1M in, {sym}{cheapest['output_price_conv']:.3f}/1M out) "

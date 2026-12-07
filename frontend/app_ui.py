@@ -390,7 +390,7 @@ def _render_export_bar(records, filename_base: str, key_prefix: str, label: str 
                 file_name=f"{safe_name}.csv",
                 mime="text/csv",
                 key=f"{key_prefix}_csv_dl",
-                use_container_width=True,
+                width="stretch",
             )
         with ec2:
             st.download_button(
@@ -399,14 +399,14 @@ def _render_export_bar(records, filename_base: str, key_prefix: str, label: str 
                 file_name=f"{safe_name}.json",
                 mime="application/json",
                 key=f"{key_prefix}_json_dl",
-                use_container_width=True,
+                width="stretch",
             )
     else:
         with ec1:
-            if st.button("Sign In to Export CSV", key=f"{key_prefix}_csv_gate", use_container_width=True):
+            if st.button("Sign In to Export CSV", key=f"{key_prefix}_csv_gate", width="stretch"):
                 st.switch_page(nav_pages["account"])
         with ec2:
-            if st.button("Sign In to Export JSON", key=f"{key_prefix}_json_gate", use_container_width=True):
+            if st.button("Sign In to Export JSON", key=f"{key_prefix}_json_gate", width="stretch"):
                 st.switch_page(nav_pages["account"])
 
 DEFAULT_FILTERS = {
@@ -712,7 +712,7 @@ def render_recent_history_sidebar():
                 f"Signed in as @{st.session_state.auth_user} ({role_txt})</div>",
                 unsafe_allow_html=True,
             )
-            if st.button("Sign Out", key="sidebar_signout_btn", use_container_width=True):
+            if st.button("Sign Out", key="sidebar_signout_btn", width="stretch"):
                 _clear_auth_session()
                 st.rerun()
         else:
@@ -738,7 +738,7 @@ def render_recent_history_sidebar():
                             key=f"hist_btn_{vid}_{idx}",
                             icon=":material/arrow_forward:",
                             help=f"Jump to {vname} details",
-                            use_container_width=True,
+                            width="stretch",
                         ):
                             st.session_state.selected_models = vid
                             st.switch_page(nav_pages["profile"])
@@ -797,7 +797,7 @@ def page_directory():
     )
     with s_col2:
         if has_active_filters:
-            if st.button("Reset Filters", key=f"dir_clear_search_btn_{st.session_state.filter_counter}", help="Clear search and return to all models", use_container_width=True):
+            if st.button("Reset Filters", key=f"dir_clear_search_btn_{st.session_state.filter_counter}", help="Clear search and return to all models", width="stretch"):
                 st.session_state.active_filters = dict(DEFAULT_FILTERS)
                 st.session_state.active_preset = "All"
                 st.session_state.search_counter += 1
@@ -814,7 +814,7 @@ def page_directory():
             for idx, s in enumerate(auto_suggs[:5]):
                 with sugg_cols[idx]:
                     s_name = s.get("name", "")
-                    if st.button(s_name, key=f"sugg_pill_{idx}_{st.session_state.filter_counter}", use_container_width=True):
+                    if st.button(s_name, key=f"sugg_pill_{idx}_{st.session_state.filter_counter}", width="stretch"):
                         st.session_state.active_filters["q"] = s_name
                         st.session_state.search_counter += 1
                         st.session_state.filter_counter += 1
@@ -825,7 +825,7 @@ def page_directory():
     p_cols = st.columns(3)
     with p_cols[0]:
         all_active = st.session_state.active_preset == "All"
-        if st.button("All Models", key="preset_all", use_container_width=True, type="primary" if all_active else "secondary"):
+        if st.button("All Models", key="preset_all", width="stretch", type="primary" if all_active else "secondary"):
             st.session_state.active_preset = "All"
             st.session_state.active_filters = dict(DEFAULT_FILTERS)
             st.session_state.search_counter += 1
@@ -833,7 +833,7 @@ def page_directory():
             st.rerun()
     with p_cols[1]:
         cheap_active = st.session_state.active_preset == "Cheapest"
-        if st.button("Free & Budget", key="preset_cheap", use_container_width=True, type="primary" if cheap_active else "secondary"):
+        if st.button("Free & Budget", key="preset_cheap", width="stretch", type="primary" if cheap_active else "secondary"):
             st.session_state.active_preset = "Cheapest"
             st.session_state.active_filters["sort_by"] = "Cost: Low to High"
             st.session_state.active_filters["max_budget"] = float(round(1.0 * curr_info["rate"], 1))
@@ -841,7 +841,7 @@ def page_directory():
             st.rerun()
     with p_cols[2]:
         rate_active = st.session_state.active_preset == "Best rated"
-        if st.button("Best Rated", key="preset_rate", use_container_width=True, type="primary" if rate_active else "secondary"):
+        if st.button("Best Rated", key="preset_rate", width="stretch", type="primary" if rate_active else "secondary"):
             st.session_state.active_preset = "Best rated"
             st.session_state.active_filters["sort_by"] = "Rating: High to Low"
             st.session_state.filter_counter += 1
@@ -850,7 +850,7 @@ def page_directory():
     p_cols2 = st.columns(3)
     with p_cols2[0]:
         ctx_active = st.session_state.active_preset == "Largest context"
-        if st.button("Long Documents", key="preset_ctx", use_container_width=True, type="primary" if ctx_active else "secondary"):
+        if st.button("Long Documents", key="preset_ctx", width="stretch", type="primary" if ctx_active else "secondary"):
             st.session_state.active_preset = "Largest context"
             st.session_state.active_filters["sort_by"] = "Context: High to Low"
             st.session_state.active_filters["min_ctx"] = 128000
@@ -858,7 +858,7 @@ def page_directory():
             st.rerun()
     with p_cols2[1]:
         tool_active = st.session_state.active_preset == "Tool calling"
-        if st.button("Smart Tools", key="preset_tool", use_container_width=True, type="primary" if tool_active else "secondary"):
+        if st.button("Smart Tools", key="preset_tool", width="stretch", type="primary" if tool_active else "secondary"):
             st.session_state.active_preset = "Tool calling"
             st.session_state.active_filters["capabilities"] = ["Tool Calling"]
             st.session_state.filter_counter += 1
@@ -919,7 +919,7 @@ def page_directory():
 
         u_c1, u_c2, _ = st.columns([1.4, 1.4, 5.0])
         with u_c1:
-            if st.button("Undo Last Filter", key="dir_undo_btn", help="Restore previous filter state", use_container_width=True):
+            if st.button("Undo Last Filter", key="dir_undo_btn", help="Restore previous filter state", width="stretch"):
                 popped = data.undo_filter_state(st.session_state.session_id)
                 if popped:
                     st.session_state.active_filters = popped
@@ -930,7 +930,7 @@ def page_directory():
                 else:
                     st.toast("No previous filter states to undo.")
         with u_c2:
-            if st.button("Reset All", key=f"dir_reset_filters_btn_{st.session_state.filter_counter}", help="Reset all filters to defaults", use_container_width=True):
+            if st.button("Reset All", key=f"dir_reset_filters_btn_{st.session_state.filter_counter}", help="Reset all filters to defaults", width="stretch"):
                 st.session_state.active_filters = dict(DEFAULT_FILTERS)
                 st.session_state.active_preset = "All"
                 st.session_state.search_counter += 1
@@ -1142,11 +1142,11 @@ def page_directory():
                 sel_quick_name = st.selectbox("Quick Select Model to Audit or Compare:", model_names, key="dir_quick_select_box", label_visibility="collapsed")
                 sel_m_item = next((m for m in catalog_models if m["Model"] == sel_quick_name), catalog_models[0])
             with q_col2:
-                if st.button("Deep Profile →", key="dir_quick_prof_btn", type="primary", use_container_width=True):
+                if st.button("Deep Profile →", key="dir_quick_prof_btn", type="primary", width="stretch"):
                     st.session_state.selected_models = sel_m_item["version_id"]
                     st.switch_page(nav_pages["profile"])
             with q_col3:
-                if st.button("+ Add to Compare", key="dir_quick_cmp_btn", use_container_width=True):
+                if st.button("+ Add to Compare", key="dir_quick_cmp_btn", width="stretch"):
                     if sel_m_item["version_id"] not in st.session_state.compare_list:
                         st.session_state.compare_list = ([sel_m_item["version_id"]] + st.session_state.compare_list)[:4]
                         st.toast(f"Added {sel_m_item['Model']} to comparison list.")
@@ -1164,7 +1164,7 @@ def page_directory():
 
             event = st.dataframe(
                 df_visible,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 on_select="rerun",
                 selection_mode="multi-row",
@@ -1192,11 +1192,11 @@ def page_directory():
                 with b1:
                     st.markdown(f"<span style='color: var(--nx-muted);'>Selected: <strong style='color: var(--nx-ink);'>{sel_name}</strong></span>", unsafe_allow_html=True)
                 with b2:
-                    if st.button("Deep Profile →", key="act_deep_prof", type="primary", use_container_width=True):
+                    if st.button("Deep Profile →", key="act_deep_prof", type="primary", width="stretch"):
                         st.session_state.selected_models = sel_vid
                         st.switch_page(nav_pages["profile"])
                 with b3:
-                    if st.button("Add to Compare", key="act_add_cmp", use_container_width=True):
+                    if st.button("Add to Compare", key="act_add_cmp", width="stretch"):
                         if sel_vid not in st.session_state.compare_list:
                             st.session_state.compare_list = ([sel_vid] + st.session_state.compare_list)[:4]
                             st.toast(f"Added {sel_name} to comparison list.")
@@ -1208,7 +1208,7 @@ def page_directory():
                 with b1:
                     st.markdown(f"<span style='color: var(--nx-accent); font-weight: 600;'>{len(selected_indices)} models selected in catalog</span>", unsafe_allow_html=True)
                 with b2:
-                    if st.button(f"Compare ({len(selected_indices)}) Models →", key="act_multi_cmp", type="primary", use_container_width=True):
+                    if st.button(f"Compare ({len(selected_indices)}) Models →", key="act_multi_cmp", type="primary", width="stretch"):
                         st.session_state.compare_list = selected_vids[:4]
                         st.switch_page(nav_pages["compare"])
 
@@ -1253,11 +1253,11 @@ def page_directory():
                 """)
                 cb1, cb2 = st.columns(2)
                 with cb1:
-                    if st.button("Deep Profile", key=f"card_prof_{m['version_id']}", use_container_width=True):
+                    if st.button("Deep Profile", key=f"card_prof_{m['version_id']}", width="stretch"):
                         st.session_state.selected_models = m["version_id"]
                         st.switch_page(nav_pages["profile"])
                 with cb2:
-                    if st.button("+ Compare", key=f"card_cmp_{m['version_id']}", use_container_width=True):
+                    if st.button("+ Compare", key=f"card_cmp_{m['version_id']}", width="stretch"):
                         if m["version_id"] not in st.session_state.compare_list:
                             st.session_state.compare_list = ([m["version_id"]] + st.session_state.compare_list)[:4]
                             st.toast(f"Added {m['Model']} to comparison list.")
@@ -1518,6 +1518,9 @@ def page_compare():
     cheapest_name = winners["cheapest"]
     ctx_winner_name = winners["largest_ctx"]
     intel_winner_name = winners["best_rated"]
+    bench_leader_name = winners.get("bench_leader") or ctx_winner_name
+    bench_leader_score = float(winners.get("bench_leader_score") or 0.0)
+    balanced_winner_name = winners.get("balanced_winner") or bench_leader_name
 
     c1 = m1_data["monthly_cost"]
     c2 = m2_data["monthly_cost"]
@@ -1551,6 +1554,18 @@ def page_compare():
                      f"<span style=\"color: var(--nx-accent); font-weight: 700;\">{sym}{diff:,.2f}</span> ({pct_save:.1f}% spend reduction) "
                      f"at your projected monthly volume of {est_input_m:,.1f}M input / {est_output_m:,.1f}M output tokens.")
 
+    if bench_leader_score > 0 and str(bench_leader_name) != str(cheapest_name):
+        perf_line = (
+            f"For maximum capability and verified benchmark accuracy (avg <strong>{bench_leader_score:.1f}%</strong> across shared suites), "
+            f"<strong>{html.escape(str(bench_leader_name))}</strong> leads on performance, while "
+            f"<strong>{html.escape(str(cheapest_name))}</strong> leads on cost efficiency. {ctx_line}"
+        )
+    else:
+        perf_line = (
+            f"For latency-sensitive user-facing agents, conversational interfaces, and high-throughput workloads, "
+            f"<strong>{html.escape(str(balanced_winner_name))}</strong> delivers the strongest balance of capabilities and cost. {ctx_line}"
+        )
+
     verdict_html = f"""
     <div class="nexus-verdict-box">
         <div class="nexus-verdict-header">
@@ -1562,11 +1577,10 @@ def page_compare():
                 <strong>Cost & Throughput Analysis:</strong> {cost_line}
             </p>
             <p style="margin-bottom: 8px;">
-                <strong>Architectural Recommendation:</strong> For latency-sensitive user-facing agents, conversational interfaces, and batch extraction, 
-                <strong>{html.escape(str(cheapest_name))}</strong> provides optimal return on investment. {ctx_line}
+                <strong>Capability & Benchmark Recommendation:</strong> {perf_line}
             </p>
-            <p style="margin-bottom: 0; color: var(--nx-muted); font-size: 0.82rem;">
-                <strong>Summary Conclusion:</strong> Choose <strong>{html.escape(str(cheapest_name))}</strong> for cost leadership; {intel_line}
+            <p style="margin-bottom: 0; color: var(--nx-muted); font-size: 0.84rem;">
+                <strong>Balanced Summary:</strong> Choose <strong>{html.escape(str(balanced_winner_name))}</strong> for overall capability-to-cost balance, <strong>{html.escape(str(cheapest_name))}</strong> for lowest cost; {intel_line}
             </p>
         </div>
     </div>
@@ -1639,7 +1653,7 @@ def page_compare():
                     {lim_block}
                 </div>
                 """)
-                if st.button("Deep Profile →", key=f"cmp_prof_btn_{m['version_id']}_{idx}", use_container_width=True):
+                if st.button("Deep Profile →", key=f"cmp_prof_btn_{m['version_id']}_{idx}", width="stretch"):
                     st.session_state.selected_models = m["version_id"]
                     st.switch_page(nav_pages["profile"])
 
@@ -1666,7 +1680,7 @@ def page_compare():
                 color=alt.Color('Model:N', scale=color_scale, legend=alt.Legend(title=None, orient='top')),
                 tooltip=bench_tooltips,
             ).properties(height=360)
-            st.altair_chart(apply_altair_dark_theme(h_chart), use_container_width=True)
+            st.altair_chart(apply_altair_dark_theme(h_chart), width="stretch")
             st.caption("Only benchmarks with registered scores for each model are plotted above (untested models are omitted rather than shown as 0%).")
             _render_export_bar(df_bench, "nexus_comparison_benchmarks", "cmp_bench_export", label="Export Benchmark Comparison")
         else:
@@ -1778,26 +1792,9 @@ def page_leaderboard():
                 key="lead_cap_filter",
             )
 
-        lf1, lf2, lf3 = st.columns([2.2, 2.0, 2.2])
-        with lf1:
-            use_price_cap = st.checkbox("Limit Max Input Price", value=False, help="Only include models whose input token price stays below your cap.", key="lead_use_price_cap")
-            lead_max_price = None
-            if use_price_cap:
-                lead_max_price = st.number_input(
-                    f"Max Input / 1M ({sym})",
-                    min_value=0.0,
-                    max_value=500.0 * curr_info["rate"],
-                    value=round(5.0 * curr_info["rate"], 2),
-                    step=0.5,
-                    help="Maximum cost per 1M input tokens (~750,000 words).",
-                    key="lead_max_price_input",
-                )
-        with lf2:
-            st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
-            lead_cot_only = st.checkbox("Reasoning Models Only", value=False, help="Show only models built for step-by-step logical and math reasoning.", key="lead_cot_filter")
-        with lf3:
-            st.markdown("<div style='height: 6px;'></div>", unsafe_allow_html=True)
-            lead_verified_only = st.checkbox("Official Benchmarks Only", value=False, help="Hide seeded baseline checks and show only live Official leaderboard scores.", key="lead_verified_only")
+        lead_max_price = None
+        lead_cot_only = False
+        lead_verified_only = st.checkbox("Official Benchmarks Only", value=False, help="Hide seeded baseline checks and show only live Official leaderboard scores.", key="lead_verified_only")
 
         suite_meta = BENCHMARK_DETAILS.get(sel_suite, {
             "domain": suite_info.get("category", "General Evaluation"),
@@ -2063,7 +2060,7 @@ def page_leaderboard():
             with mc1:
                 sel_mat_name = st.selectbox("Jump to Model Profile:", model_names_mat, key="matrix_jump_sel", label_visibility="collapsed")
             with mc2:
-                if st.button("Open Deep Profile →", key="matrix_open_profile_btn", type="primary", use_container_width=True):
+                if st.button("Open Deep Profile →", key="matrix_open_profile_btn", type="primary", width="stretch"):
                     sel_mat_vid = next((r["version_id"] for r in matrix_rows if r.get("Model") == sel_mat_name), None)
                     if sel_mat_vid:
                         st.session_state.selected_models = sel_mat_vid
@@ -2102,7 +2099,7 @@ def page_profile():
         st.session_state.selected_models = target_vid
     with m_sel_col2:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        if st.button("Compare This Model", key=f"prof_compare_this_{target_vid}", type="primary", help="Add this model to Compare and view it side-by-side with other models.", use_container_width=True):
+        if st.button("Compare This Model", key=f"prof_compare_this_{target_vid}", type="primary", help="Add this model to Compare and view it side-by-side with other models.", width="stretch"):
             cur_cmp = [v for v in (st.session_state.compare_list or []) if v != target_vid]
             st.session_state.compare_list = ([target_vid] + cur_cmp)[:4]
             st.switch_page(nav_pages["compare"])
@@ -2230,7 +2227,7 @@ def page_profile():
         pc3.metric("Cost / Request", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_per_req:.5f}", help="Estimated API token cost for 1 message at this length.")
         with pc4:
             st.markdown("<div style='height: 18px;'></div>", unsafe_allow_html=True)
-            if st.button("Cost Calculator →", key=f"prof_calc_btn_{target_vid}", help="Customize daily requests and token lengths in the full Cost Calculator.", use_container_width=True):
+            if st.button("Cost Calculator →", key=f"prof_calc_btn_{target_vid}", help="Customize daily requests and token lengths in the full Cost Calculator.", width="stretch"):
                 st.switch_page(nav_pages["calculator"])
         st.caption(
             f"Using live prices ({m_in_price} in / {m_out_price} out per 1M). Actual invoices depend on prompt length, caching, and provider tiers."
@@ -2312,7 +2309,7 @@ print(response.json())"""
                     )
                     .properties(height=230)
                 )
-                st.altair_chart(apply_altair_dark_theme(ph_chart), use_container_width=True)
+                st.altair_chart(apply_altair_dark_theme(ph_chart), width="stretch")
 
             ph_rows_html = ""
             for r in ph_list:
@@ -2385,7 +2382,7 @@ print(response.json())"""
                     alt.Tooltip('rank_str:N', title='Catalog Rank')
                 ]
             ).properties(height=260)
-            st.altair_chart(apply_altair_dark_theme(b_chart), use_container_width=True)
+            st.altair_chart(apply_altair_dark_theme(b_chart), width="stretch")
 
             # Compact list/grid: suite name, score, rank among all models + explicit Official vs Seeded provenance
             off_cnt = sum(1 for b in bench_ranks if b.get("is_official"))
@@ -2411,7 +2408,7 @@ print(response.json())"""
             st.write("")
             b_c1, b_c2 = st.columns([4, 1.6])
             with b_c2:
-                if st.button("View in Leaderboard →", key="prof_view_in_leaderboard_btn", type="primary", use_container_width=True):
+                if st.button("View in Leaderboard →", key="prof_view_in_leaderboard_btn", type="primary", width="stretch"):
                     st.switch_page(nav_pages["leaderboard"])
             _render_export_bar(df_br, f"nexus_{model_data.get('version_name', 'model')}_benchmarks", f"prof_bench_export_{target_vid}")
         else:
@@ -2602,9 +2599,9 @@ _PRIORITY_LABELS = {
 
 
 def _set_discovery_example(widget_key: str, text_val: str) -> None:
-    """Populate the natural-language discovery box without auto-submitting."""
+    """Stage the natural-language discovery text safely before the widget instantiates."""
     st.session_state["discovery_prompt_text"] = text_val
-    st.session_state[widget_key] = text_val
+    st.session_state[f"_pending_{widget_key}"] = text_val
 
 
 def _render_discovery_result_cards(
@@ -2738,7 +2735,7 @@ def _render_discovery_result_cards(
         with act1:
             in_cmp = m["version_id"] in st.session_state.compare_list
             cmp_lbl = "✓ Added to Compare" if in_cmp else "Compare Model"
-            if st.button(cmp_lbl, key=f"{key_prefix}_cmp_btn_{m['version_id']}_{idx}", help="Queue this model to compare side-by-side with up to 4 models.", use_container_width=True):
+            if st.button(cmp_lbl, key=f"{key_prefix}_cmp_btn_{m['version_id']}_{idx}", help="Queue this model to compare side-by-side with up to 4 models.", width="stretch"):
                 if not in_cmp:
                     st.session_state.compare_list = ([m["version_id"]] + st.session_state.compare_list)[:4]
                     st.toast(f"Added {m['Model']} to Compare.")
@@ -2746,7 +2743,7 @@ def _render_discovery_result_cards(
                 else:
                     st.switch_page(nav_pages["compare"])
         with act2:
-            if st.button("View Details →", key=f"{key_prefix}_prof_btn_{m['version_id']}_{idx}", help="Open full specs, practical cost examples, reviews, and benchmarks for this model.", use_container_width=True):
+            if st.button("View Details →", key=f"{key_prefix}_prof_btn_{m['version_id']}_{idx}", help="Open full specs, practical cost examples, reviews, and benchmarks for this model.", width="stretch"):
                 st.session_state.selected_models = m["version_id"]
                 st.switch_page(nav_pages["profile"])
         with act3:
@@ -2765,7 +2762,10 @@ def _render_discovery_result_cards(
 def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact: bool = False, show_heading: bool = True) -> None:
     """Shared Natural-Language AI Model Discovery section used by Home and Find a Model."""
     nl_widget_key = f"{key_prefix}_nl_input"
-    if nl_widget_key not in st.session_state:
+    pending_key = f"_pending_{nl_widget_key}"
+    if pending_key in st.session_state:
+        st.session_state[nl_widget_key] = st.session_state.pop(pending_key)
+    elif nl_widget_key not in st.session_state:
         st.session_state[nl_widget_key] = st.session_state.get("discovery_prompt_text", "")
 
     if show_heading:
@@ -2788,7 +2788,7 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
                     key=f"{key_prefix}_ex_prompt_{i}",
                     on_click=_set_discovery_example,
                     args=(nl_widget_key, full_prompt),
-                    use_container_width=True,
+                    width="stretch",
                     help=full_prompt,
                 )
 
@@ -2811,14 +2811,14 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
             key=f"{key_prefix}_find_models_btn",
             type="primary",
             help="Translate your plain-English description into editable filters and find matching AI models.",
-            use_container_width=True,
+            width="stretch",
         )
     with b_col2:
         if st.button(
             "Clear",
             key=f"{key_prefix}_clear_nl_btn",
             help="Clear your prompt and reset the current recommendations.",
-            use_container_width=True,
+            width="stretch",
         ):
             st.session_state["discovery_prompt_text"] = ""
             st.session_state[nl_widget_key] = ""
@@ -3142,7 +3142,7 @@ def _render_goal_picker(key_prefix: str = "matcher") -> None:
                 key=f"{key_prefix}_goal_btn_{i}",
                 on_click=_pick_goal,
                 args=(db_name, key_prefix),
-                use_container_width=True,
+                width="stretch",
             )
 
 
@@ -3161,7 +3161,7 @@ def page_matcher():
         with c_msg:
             st.info(f"You have **{len(st.session_state.compare_list)}** models ready in your side-by-side comparison list.")
         with c_btn:
-            if st.button("Compare Selected →", key="matcher_goto_compare_btn", use_container_width=True):
+            if st.button("Compare Selected →", key="matcher_goto_compare_btn", width="stretch"):
                 st.switch_page(nav_pages["compare"])
 
     _render_goal_picker("matcher")
@@ -3246,7 +3246,7 @@ def page_matcher():
         est_in_m, est_out_m = usage_presets[sel_usage]
     with e3:
         st.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
-        run_match = st.button("Find My AI Model", key="matcher_run_btn", type="primary", use_container_width=True)
+        run_match = st.button("Find My AI Model", key="matcher_run_btn", type="primary", width="stretch")
 
     _cur_query_sig = (
         task_needed,
@@ -3525,38 +3525,6 @@ def page_analytics():
                     help="Compare benchmark performance against either Input or Output token pricing.",
                 )
 
-    # Presets Row (Save / Load Report Presets in session_state)
-    ps_c1, ps_c2, ps_c3, ps_c4 = st.columns([2, 1.2, 1.2, 2.5])
-    with ps_c1:
-        preset_name = st.text_input("Preset Name:", value=f"{sel_report} Filter", key="analytics_preset_name_input", label_visibility="collapsed")
-    with ps_c2:
-        if st.button("Save Preset", key="analytics_save_preset_btn", use_container_width=True):
-            st.session_state.saved_analytics_presets[preset_name] = {
-                "report": sel_report,
-                "labs": an_labs,
-                "group": an_group
-            }
-            st.toast(f"Saved preset '{preset_name}'.")
-    with ps_c3:
-        if st.session_state.saved_analytics_presets:
-            p_choices = list(st.session_state.saved_analytics_presets.keys())
-            st.selectbox("Load Preset:", p_choices, key="analytics_load_preset_sel", label_visibility="collapsed")
-
-            def _apply_analytics_preset():
-                pname = st.session_state.get("analytics_load_preset_sel")
-                p_cfg = st.session_state.saved_analytics_presets.get(pname)
-                if p_cfg:
-                    st.session_state.analytics_report_sel = p_cfg["report"]
-                    st.session_state.analytics_labs_filter = p_cfg["labs"]
-                    st.session_state.analytics_group_by_sel = p_cfg["group"]
-
-            st.button(
-                "Apply",
-                key="analytics_apply_preset_btn",
-                on_click=_apply_analytics_preset,
-                use_container_width=True,
-            )
-
     st.write("")
 
     # --------------------------------------------------------------------------
@@ -3627,7 +3595,7 @@ def page_analytics():
                 color=alt.Color(f"{color_field}:N", scale=col_scale, legend=alt.Legend(title=None, orient="top")),
                 tooltip=[alt.Tooltip(c) for c in df_chart.columns]
             ).properties(height=380)
-            st.altair_chart(apply_altair_dark_theme(sc_chart), use_container_width=True)
+            st.altair_chart(apply_altair_dark_theme(sc_chart), width="stretch")
 
         elif rep_meta.get("type") == "bar":
             x_field = rep_meta.get("x")
@@ -3638,7 +3606,7 @@ def page_analytics():
                 color=alt.Color(f"{y_field}:N", scale=alt.Scale(range=CHART_PALETTE), legend=None),
                 tooltip=[alt.Tooltip(c) for c in df_chart.columns]
             ).properties(height=max(280, min(500, len(df_chart[:20]) * 24)))
-            st.altair_chart(apply_altair_dark_theme(b_chart), use_container_width=True)
+            st.altair_chart(apply_altair_dark_theme(b_chart), width="stretch")
 
             # ---- MODEL DRILLDOWN: show which models are in each group/tier ----
             _REPORTS_WITH_GROUPS = {
@@ -3700,7 +3668,7 @@ def page_analytics():
                     file_name=f"nexus_{sel_report.lower().replace(' ', '_')}.csv",
                     mime="text/csv",
                     key="analytics_csv_dl_btn",
-                    use_container_width=True
+                    width="stretch"
                 )
             with ex2:
                 json_str = df_chart.to_json(orient="records", indent=2)
@@ -3710,14 +3678,14 @@ def page_analytics():
                     file_name=f"nexus_{sel_report.lower().replace(' ', '_')}.json",
                     mime="application/json",
                     key="analytics_json_dl_btn",
-                    use_container_width=True
+                    width="stretch"
                 )
         else:
             with ex1:
-                if st.button("Sign In to Export CSV", key="analytics_csv_gate_btn", use_container_width=True):
+                if st.button("Sign In to Export CSV", key="analytics_csv_gate_btn", width="stretch"):
                     st.switch_page(nav_pages["account"])
             with ex2:
-                if st.button("Sign In to Export JSON", key="analytics_json_gate_btn", use_container_width=True):
+                if st.button("Sign In to Export JSON", key="analytics_json_gate_btn", width="stretch"):
                     st.switch_page(nav_pages["account"])
         with ex3:
             show_summary = st.checkbox("Generate Executive Summary Text", key="analytics_show_summary_chk")
@@ -3837,7 +3805,7 @@ def _render_popular_matchups(all_models, key_prefix: str, interactive: bool = Tr
                     <div class="nx-matchup-sub">{html.escape(sub)}</div>
                 </div>
                 """)
-                if interactive and st.button("Compare", key=f"{key_prefix}_matchup_{ma['version_id']}_{mb['version_id']}", use_container_width=True):
+                if interactive and st.button("Compare", key=f"{key_prefix}_matchup_{ma['version_id']}_{mb['version_id']}", width="stretch"):
                     st.session_state.compare_list = [ma["version_id"], mb["version_id"]]
                     st.session_state.pop("cmp_multiselect", None)
                     st.switch_page(nav_pages["compare"])
@@ -3903,7 +3871,7 @@ def _open_welcome_auth_dialog() -> None:
             s_email = st.text_input("Email (recommended for password recovery)", placeholder="you@example.com")
             s_pass = st.text_input("Password (min 6 characters)", type="password")
             s_pass2 = st.text_input("Confirm password", type="password")
-            s_btn = st.form_submit_button("Create Account", type="primary", use_container_width=True)
+            s_btn = st.form_submit_button("Create Account", type="primary", width="stretch")
             if s_btn:
                 if s_pass != s_pass2:
                     st.error("Passwords do not match.")
@@ -3916,7 +3884,7 @@ def _open_welcome_auth_dialog() -> None:
                     else:
                         st.error(msg)
     elif st.session_state.get("welcome_forgot_pw"):
-        if st.button("← Back to Sign in", key="welcome_back_to_signin", use_container_width=True):
+        if st.button("← Back to Sign in", key="welcome_back_to_signin", width="stretch"):
             st.session_state.pop("welcome_forgot_pw", None)
             st.session_state.pop("reset_step_username", None)
             st.session_state.pop("reset_demo_code", None)
@@ -3927,7 +3895,7 @@ def _open_welcome_auth_dialog() -> None:
             with st.form("welcome_forgot_req_form", border=False):
                 f_user = st.text_input("Username", placeholder="Enter your username")
                 f_email = st.text_input("Registered Email", placeholder="you@example.com")
-                f_btn = st.form_submit_button("Send Verification Code", type="primary", use_container_width=True)
+                f_btn = st.form_submit_button("Send Verification Code", type="primary", width="stretch")
                 if f_btn:
                     ok, msg = auth.request_password_reset(f_user, f_email)
                     if ok:
@@ -3944,7 +3912,7 @@ def _open_welcome_auth_dialog() -> None:
                 c_code = st.text_input("6-Digit Verification Code", placeholder="123456", max_chars=6)
                 c_pass = st.text_input("New Password (min 6 characters)", type="password")
                 c_pass2 = st.text_input("Confirm New Password", type="password")
-                c_btn = st.form_submit_button("Reset Password", type="primary", use_container_width=True)
+                c_btn = st.form_submit_button("Reset Password", type="primary", width="stretch")
                 if c_btn:
                     if c_pass != c_pass2:
                         st.error("New passwords do not match.")
@@ -3968,7 +3936,7 @@ def _open_welcome_auth_dialog() -> None:
             l_user = st.text_input("Username", placeholder="Enter your username (case-sensitive)")
             l_pass = st.text_input("Password", type="password", placeholder="Enter your password (case-sensitive)")
             st.caption("Both username and password are case-sensitive.")
-            l_btn = st.form_submit_button("Sign In", type="primary", use_container_width=True)
+            l_btn = st.form_submit_button("Sign In", type="primary", width="stretch")
             if l_btn:
                 ok, msg, user_info = auth.authenticate_user(l_user, l_pass)
                 if ok and user_info:
@@ -3977,7 +3945,7 @@ def _open_welcome_auth_dialog() -> None:
                     st.rerun()
                 else:
                     st.error(msg)
-        if st.button("Forgot password?", key="welcome_forgot_pw_btn", use_container_width=True):
+        if st.button("Forgot password?", key="welcome_forgot_pw_btn", width="stretch"):
             st.session_state["welcome_forgot_pw"] = True
             st.rerun(scope="fragment")
         render_html('<div class="nx-auth-hint">Admins use the same sign-in.</div>')
@@ -4000,11 +3968,11 @@ def page_welcome():
     with cta_col:
         b1, b2 = st.columns([1.4, 1.0], gap="small")
         with b1:
-            if st.button("Sign Up to Get Started", type="primary", use_container_width=True, key="welcome_cta_signup"):
+            if st.button("Sign Up to Get Started", type="primary", width="stretch", key="welcome_cta_signup"):
                 st.session_state["welcome_auth_mode"] = _AUTH_MODES[0]
                 _open_welcome_auth_dialog()
         with b2:
-            if st.button("Sign In", use_container_width=True, key="welcome_cta_signin"):
+            if st.button("Sign In", width="stretch", key="welcome_cta_signin"):
                 st.session_state["welcome_auth_mode"] = _AUTH_MODES[1]
                 _open_welcome_auth_dialog()
         render_html(
@@ -4142,7 +4110,7 @@ def _render_home_quick_access() -> None:
                 f"Open {title}",
                 key=f"home_quick_{page_key}",
                 icon=f":material/{icon}:",
-                use_container_width=True,
+                width="stretch",
             ):
                 st.switch_page(nav_pages[page_key])
 
@@ -4228,7 +4196,7 @@ def _render_home_activity() -> None:
                     </div>
                     """)
                 with rc2:
-                    if st.button("Open", key=f"home_recent_open_{vid}", use_container_width=True):
+                    if st.button("Open", key=f"home_recent_open_{vid}", width="stretch"):
                         st.session_state.selected_models = vid
                         st.switch_page(nav_pages["profile"])
         else:
@@ -4256,7 +4224,7 @@ def _render_home_activity() -> None:
                     </div>
                     """)
                 with rc2:
-                    if st.button("Compare", key=f"home_cmp_open_{vid}", use_container_width=True):
+                    if st.button("Compare", key=f"home_cmp_open_{vid}", width="stretch"):
                         st.switch_page(nav_pages["compare"])
         else:
             render_html(
@@ -4288,13 +4256,13 @@ def page_home():
 
     cta1, cta2, cta3 = st.columns(3)
     with cta1:
-        if st.button("Open Full Finder", key="home_find_model_cta", type="primary", help="Open the dedicated Find a Model workspace with both plain-English and manual filters.", use_container_width=True):
+        if st.button("Open Full Finder", key="home_find_model_cta", type="primary", help="Open the dedicated Find a Model workspace with both plain-English and manual filters.", width="stretch"):
             st.switch_page(nav_pages["matcher"])
     with cta2:
-        if st.button("Explore All Models", key="home_explore_models_cta", help="Browse, search, and sort all 209 AI models by price, company, or reading memory.", use_container_width=True):
+        if st.button("Explore All Models", key="home_explore_models_cta", help="Browse, search, and sort all 209 AI models by price, company, or reading memory.", width="stretch"):
             st.switch_page(nav_pages["directory"])
     with cta3:
-        if st.button("Compare Models", key="home_compare_cta", help="Compare 2 to 4 AI models side-by-side on cost, capabilities, and benchmarks.", use_container_width=True):
+        if st.button("Compare Models", key="home_compare_cta", help="Compare 2 to 4 AI models side-by-side on cost, capabilities, and benchmarks.", width="stretch"):
             st.switch_page(nav_pages["compare"])
 
     # Provider logo strip
@@ -4329,7 +4297,7 @@ def page_home():
             </div>
         </div>
         """)
-        if st.button("Step 1: Find a Model →", key="home_card_matcher_btn", use_container_width=True):
+        if st.button("Step 1: Find a Model →", key="home_card_matcher_btn", width="stretch"):
             st.switch_page(nav_pages["matcher"])
     with j2:
         render_html("""
@@ -4340,7 +4308,7 @@ def page_home():
             </div>
         </div>
         """)
-        if st.button("Step 2: Open Compare →", key="home_card_compare_btn", use_container_width=True):
+        if st.button("Step 2: Open Compare →", key="home_card_compare_btn", width="stretch"):
             st.switch_page(nav_pages["compare"])
     with j3:
         render_html("""
@@ -4351,7 +4319,7 @@ def page_home():
             </div>
         </div>
         """)
-        if st.button("Step 3: Cost Calculator →", key="home_card_calc_btn", use_container_width=True):
+        if st.button("Step 3: Cost Calculator →", key="home_card_calc_btn", width="stretch"):
             st.switch_page(nav_pages["calculator"])
 
     # Popular matchups second (one click opens Compare with both models selected)
@@ -4473,7 +4441,7 @@ def page_account():
                     </div>
                     """)
                 with rc2:
-                    if st.button("Open", key=f"account_recent_{vid}", use_container_width=True):
+                    if st.button("Open", key=f"account_recent_{vid}", width="stretch"):
                         st.session_state.selected_models = vid
                         st.switch_page(nav_pages["profile"])
         else:
@@ -4494,7 +4462,7 @@ def page_account():
                 })
                 st.dataframe(
                     df_rev[["Model", "Rating", "Title", "Status", "Date"]],
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
 
@@ -4509,11 +4477,11 @@ def page_account():
             </div>
         </div>
         """)
-        if st.button("Edit Profile & Settings", icon=":material/manage_accounts:", use_container_width=True):
+        if st.button("Edit Profile & Settings", icon=":material/manage_accounts:", width="stretch"):
             st.switch_page(nav_pages["settings"])
-        if is_admin() and st.button("Open Admin Panel", icon=":material/admin_panel_settings:", use_container_width=True):
+        if is_admin() and st.button("Open Admin Panel", icon=":material/admin_panel_settings:", width="stretch"):
             st.switch_page(nav_pages["admin"])
-        if st.button("Sign Out", icon=":material/logout:", type="primary", use_container_width=True):
+        if st.button("Sign Out", icon=":material/logout:", type="primary", width="stretch"):
             _clear_auth_session()
             st.rerun()
 
@@ -4530,7 +4498,7 @@ def page_account():
                     </div>
                 </div>
                 """)
-            if st.button("Open Comparison", icon=":material/compare_arrows:", use_container_width=True):
+            if st.button("Open Comparison", icon=":material/compare_arrows:", width="stretch"):
                 st.switch_page(nav_pages["compare"])
         else:
             render_html(
@@ -4633,12 +4601,12 @@ def page_admin():
                         st.markdown(f"*{rev.get('title', '')}*: {rev.get('review_text', '')}")
                         st.caption(f"Submitted: {str(rev.get('created_at', ''))[:19]}")
                     with c2:
-                        if st.button("Approve", key=f"adm_app_{rev['review_id']}", type="primary", use_container_width=True):
+                        if st.button("Approve", key=f"adm_app_{rev['review_id']}", type="primary", width="stretch"):
                             auth.set_review_approval(rev["review_id"], True)
                             _push_flash(f"Approved review for {rev['version_name']}!", icon="✅")
                             st.rerun()
                     with c3:
-                        if st.button("Reject", key=f"adm_rej_{rev['review_id']}", use_container_width=True):
+                        if st.button("Reject", key=f"adm_rej_{rev['review_id']}", width="stretch"):
                             auth.set_review_approval(rev["review_id"], False)
                             _push_flash("Review rejected and removed.", icon="🗑️")
                             st.rerun()
@@ -4647,7 +4615,7 @@ def page_admin():
         approved_revs = auth.get_approved_reviews_admin(limit=25)
         with st.expander(f"Recently Approved Reviews ({len(approved_revs)})", expanded=False):
             if approved_revs:
-                st.dataframe(pd.DataFrame(approved_revs), use_container_width=True, hide_index=True)
+                st.dataframe(pd.DataFrame(approved_revs), width="stretch", hide_index=True)
             else:
                 st.info("No approved reviews found.")
 
@@ -4672,7 +4640,7 @@ def page_admin():
                     idx_s = statuses.index(cur_s) if cur_s in statuses else 0
                     new_s = st.selectbox("Status", statuses, index=idx_s, key=f"adm_inc_sel_{inc['report_id']}", label_visibility="collapsed")
                 with ic3:
-                    if st.button("Save", key=f"adm_inc_btn_{inc['report_id']}", use_container_width=True):
+                    if st.button("Save", key=f"adm_inc_btn_{inc['report_id']}", width="stretch"):
                         auth.update_incident_status_admin(inc["report_id"], new_s)
                         _push_flash(f"Incident #{inc['report_id']} updated to '{new_s}'.", icon="✅")
                         st.rerun()
@@ -4723,12 +4691,12 @@ def page_admin():
                 st.caption("**Archive** hides the model from public views while keeping data intact. **Hard Delete** permanently removes it.")
                 d1, d2 = st.columns(2)
                 with d1:
-                    if st.button("Archive (Soft)", key="adm_archive_model_btn", use_container_width=True):
+                    if st.button("Archive (Soft)", key="adm_archive_model_btn", width="stretch"):
                         auth.archive_model_admin(del_map[sel_del])
                         _push_flash(f"Archived: {sel_del}", icon="📦")
                         st.rerun()
                 with d2:
-                    if st.button("Hard Delete", key="adm_del_model_btn", use_container_width=True, type="primary"):
+                    if st.button("Hard Delete", key="adm_del_model_btn", width="stretch", type="primary"):
                         auth.delete_model_admin(del_map[sel_del])
                         _push_flash(f"Deleted: {sel_del}", icon="🗑️")
                         st.rerun()
@@ -4765,7 +4733,7 @@ def page_admin():
                 with arc_col1:
                     st.markdown(f"**{arc['version_name']}** — {arc['provider_name']} / {arc['family_name']} | Released: {arc.get('release_date', '—')}")
                 with arc_col2:
-                    if st.button("Restore", key=f"adm_restore_{arc['version_id']}", use_container_width=True):
+                    if st.button("Restore", key=f"adm_restore_{arc['version_id']}", width="stretch"):
                         auth.restore_model_admin(arc["version_id"])
                         _push_flash(f"Restored: {arc['version_name']}", icon="♻️")
                         st.rerun()
@@ -4776,14 +4744,14 @@ def page_admin():
         st.markdown("#### Official API & Leaderboard Feeds")
         sync_c1, sync_c2 = st.columns(2)
         with sync_c1:
-            if st.button("Run Live Benchmark Sync Now", type="primary", key="adm_sync_bench_btn", use_container_width=True):
+            if st.button("Run Live Benchmark Sync Now", type="primary", key="adm_sync_bench_btn", width="stretch"):
                 from db.sync_benchmarks import sync_live_benchmarks
                 with st.spinner("Fetching official SWE-bench, LMArena, EvalPlus & Epoch AI leaderboards..."):
                     res = sync_live_benchmarks()
                 _push_flash(f"Synced {res.get('total_updated', 0)} official benchmark scores ({res['db_mode']}).", icon="✅")
                 st.rerun()
         with sync_c2:
-            if st.button("Sync New Models (OpenRouter API)", key="adm_sync_models_btn", use_container_width=True):
+            if st.button("Sync New Models (OpenRouter API)", key="adm_sync_models_btn", width="stretch"):
                 from db.sync_models import sync_openrouter_models
                 with st.spinner("Fetching new models from OpenRouter & matching benchmarks..."):
                     res = sync_openrouter_models()
@@ -4805,7 +4773,7 @@ def page_admin():
                 "last_synced": "Last Synced",
             })
             df_sync = df_sync[["Benchmark", "Official (Live)", "Seeded (Baseline)", "Total Scores", "Last Synced"]]
-            st.dataframe(df_sync, use_container_width=True, hide_index=True)
+            st.dataframe(df_sync, width="stretch", hide_index=True)
         else:
             st.info("No benchmark sync data available.")
 
@@ -4813,7 +4781,7 @@ def page_admin():
         st.markdown("#### Registered Users Directory")
         users_rows = auth.get_all_users_admin()
         if users_rows:
-            st.dataframe(pd.DataFrame(users_rows), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(users_rows), width="stretch", hide_index=True)
         else:
             st.info("No registered users found.")
 
@@ -4821,13 +4789,13 @@ def page_admin():
         st.markdown("#### System Cache & Search Index Controls")
         d1, d2 = st.columns(2)
         with d1:
-            if st.button("Clear Query Cache", use_container_width=True, key="adm_flush_cache_btn"):
+            if st.button("Clear Query Cache", width="stretch", key="adm_flush_cache_btn"):
                 from backend.services.dsa_manager import dsa_manager
                 dsa_manager.cache_clear()
                 _push_flash("Query cache cleared!", icon="✅")
                 st.rerun()
         with d2:
-            if st.button("Rebuild Search Index", use_container_width=True, key="adm_rebuild_dsa_btn"):
+            if st.button("Rebuild Search Index", width="stretch", key="adm_rebuild_dsa_btn"):
                 stats = auth.rebuild_dsa_indexes_admin()
                 _push_flash(f"Rebuilt search index ({stats['trie_entries']} entries, {stats['sorted_models']} models).", icon="✅")
                 st.rerun()
@@ -4836,7 +4804,7 @@ def page_admin():
         st.markdown("#### Database Table Row Counts (18 Tables)")
         t_counts = auth.get_table_counts_admin()
         df_tc = pd.DataFrame([{"Table": k, "Rows": v} for k, v in t_counts.items()])
-        st.dataframe(df_tc, use_container_width=True, hide_index=True)
+        st.dataframe(df_tc, width="stretch", hide_index=True)
 
     with tab_audit:
         st.markdown("#### Activity Analytics Dashboard")
@@ -4864,7 +4832,7 @@ def page_admin():
                     )
                     .properties(height=350)
                 )
-                st.altair_chart(apply_altair_dark_theme(chart_kw), use_container_width=True)
+                st.altair_chart(apply_altair_dark_theme(chart_kw), width="stretch")
             else:
                 st.info("No search activity recorded yet.")
 
@@ -4884,7 +4852,7 @@ def page_admin():
                     )
                     .properties(height=350)
                 )
-                st.altair_chart(apply_altair_dark_theme(chart_comp), use_container_width=True)
+                st.altair_chart(apply_altair_dark_theme(chart_comp), width="stretch")
             else:
                 st.info("No comparison activity recorded yet.")
 
@@ -4905,14 +4873,14 @@ def page_admin():
                 )
                 .properties(height=200)
             )
-            st.altair_chart(apply_altair_dark_theme(chart_vol), use_container_width=True)
+            st.altair_chart(apply_altair_dark_theme(chart_vol), width="stretch")
         else:
             st.info("Not enough daily data yet.")
 
         st.markdown("**Filter Usage Log**")
         fil_rows = analytics_data.get("filter_usage", [])
         if fil_rows:
-            st.dataframe(pd.DataFrame(fil_rows), use_container_width=True, hide_index=True)
+            st.dataframe(pd.DataFrame(fil_rows), width="stretch", hide_index=True)
         else:
             st.info("No filter usage recorded yet.")
 
@@ -5006,7 +4974,7 @@ def page_profile_settings():
                 "version_name": "Model", "rating": "Rating", "title": "Title",
                 "review_text": "Review", "is_approved": "Status", "created_at": "Date"
             })
-            st.dataframe(df_rev[["Model", "Rating", "Title", "Status", "Date"]], use_container_width=True, hide_index=True)
+            st.dataframe(df_rev[["Model", "Rating", "Title", "Status", "Date"]], width="stretch", hide_index=True)
             _render_export_bar(df_rev[["Model", "Rating", "Title", "Review", "Status", "Date"]], "nexus_my_reviews", "settings_rev_export")
         else:
             st.info("You haven't submitted any reviews yet.")
@@ -5019,7 +4987,7 @@ def page_profile_settings():
                 "version_name": "Model", "error_type": "Type", "severity": "Severity",
                 "description": "Description", "status": "Status", "created_at": "Date"
             })
-            st.dataframe(df_inc[["Model", "Type", "Severity", "Status", "Date"]], use_container_width=True, hide_index=True)
+            st.dataframe(df_inc[["Model", "Type", "Severity", "Status", "Date"]], width="stretch", hide_index=True)
             _render_export_bar(df_inc[["Model", "Type", "Severity", "Description", "Status", "Date"]], "nexus_my_incidents", "settings_inc_export")
         else:
             st.info("You haven't reported any incidents yet.")
@@ -5112,7 +5080,7 @@ def page_about():
             <div class="nexus-onboard-card-desc">Open <b>Find a Model</b> and type your goal, budget, and daily volume in plain English.</div>
         </div>
         """)
-        if st.button("Open Find a Model", key="about_goto_matcher", use_container_width=True):
+        if st.button("Open Find a Model", key="about_goto_matcher", width="stretch"):
             st.switch_page(nav_pages["matcher"])
     with s2:
         render_html("""
@@ -5121,7 +5089,7 @@ def page_about():
             <div class="nexus-onboard-card-desc">Filter all models in <b>Explore Models</b> by provider, price tier, or reading memory.</div>
         </div>
         """)
-        if st.button("Explore Models", key="about_goto_dir", use_container_width=True):
+        if st.button("Explore Models", key="about_goto_dir", width="stretch"):
             st.switch_page(nav_pages["directory"])
     with s3:
         render_html("""
@@ -5130,7 +5098,7 @@ def page_about():
             <div class="nexus-onboard-card-desc">Put 2 to 4 finalists side-by-side in <b>Compare Models</b> to spot the winner.</div>
         </div>
         """)
-        if st.button("Compare Models", key="about_goto_cmp", use_container_width=True):
+        if st.button("Compare Models", key="about_goto_cmp", width="stretch"):
             st.switch_page(nav_pages["compare"])
     with s4:
         render_html("""
@@ -5139,7 +5107,7 @@ def page_about():
             <div class="nexus-onboard-card-desc">Use <b>Cost Calculator</b> to preview monthly spend in your local currency.</div>
         </div>
         """)
-        if st.button("Cost Calculator", key="about_goto_calc", use_container_width=True):
+        if st.button("Cost Calculator", key="about_goto_calc", width="stretch"):
             st.switch_page(nav_pages["calculator"])
 
 
@@ -5281,7 +5249,7 @@ def page_calculator():
             <div class="nexus-kpi-card nexus-accent-{idx % 6}" style="min-height: 118px;">
                 <div class="nexus-kpi-label">{html.escape(label)}</div>
                 <div class="nexus-kpi-val" style="font-size: 1.55rem; line-height: 1.2;">{html.escape(str(value))}</div>
-                <div style="font-size: 0.72rem; color: #8A98AC; margin-top: 6px; line-height: 1.35;">{html.escape(str(subtext))}</div>
+                <div style="font-size: 0.72rem; color: var(--nx-muted); margin-top: 6px; line-height: 1.35;">{html.escape(str(subtext))}</div>
             </div>
             """)
 
@@ -5308,7 +5276,7 @@ def page_calculator():
         )
         .properties(height=max(320, len(chart_rows) * 28), title="Monthly Cost (cheapest 25)")
     )
-    st.altair_chart(apply_altair_dark_theme(bar), use_container_width=True)
+    st.altair_chart(apply_altair_dark_theme(bar), width="stretch")
     st.caption(
         "🩵 Mint Teal = Free tier  ·  💙 Electric Cyan = Paid  ·  "
         "Assumes 30 days/month. Actual provider invoices vary with prompt length, caching, and tier limits."
@@ -5318,7 +5286,7 @@ def page_calculator():
     st.markdown("#### Full Results Table")
     table_cols = ["Model", "Provider", "Input / 1M", "Output / 1M", "Cost / Request", "Input Cost / mo", "Output Cost / mo", "Monthly Cost", "Yearly Cost"]
     df_table = pd.DataFrame(rows)[[c for c in table_cols if c in rows[0]]]
-    st.dataframe(df_table, use_container_width=True, hide_index=True)
+    _render_styled_data_table(df_table, lab_col="Provider", model_col="Model", sym="", max_rows=150)
 
     # ---- Export (login required) ----
     st.write("")
@@ -5332,10 +5300,10 @@ def page_calculator():
             st.download_button("Export JSON", data=json_dl, file_name="nexus_cost_estimate.json", mime="application/json", key="calc_json_dl")
     else:
         with ec1:
-            if st.button("Sign In to Export CSV", key="calc_csv_gate_btn", use_container_width=True):
+            if st.button("Sign In to Export CSV", key="calc_csv_gate_btn", width="stretch"):
                 st.switch_page(nav_pages["account"])
         with ec2:
-            if st.button("Sign In to Export JSON", key="calc_json_gate_btn", use_container_width=True):
+            if st.button("Sign In to Export JSON", key="calc_json_gate_btn", width="stretch"):
                 st.switch_page(nav_pages["account"])
 
 

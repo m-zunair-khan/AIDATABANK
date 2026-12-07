@@ -79,14 +79,15 @@ THEME_CSS = """
         visibility: hidden !important;
     }
     [data-testid="stHeader"] {
-        background: var(--nx-header-bg) !important;
-        backdrop-filter: saturate(180%) blur(20px);
-        -webkit-backdrop-filter: saturate(180%) blur(20px);
-        border-bottom: 1px solid var(--nx-hairline);
+        background: transparent !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        border-bottom: none !important;
         z-index: 999990 !important;
-        pointer-events: auto !important;
+        pointer-events: none !important;
     }
-    [data-testid="stHeader"] button { color: var(--nx-ink) !important; }
+    [data-testid="stHeader"] button,
+    [data-testid="stHeader"] a { color: var(--nx-ink) !important; pointer-events: auto !important; }
     [data-testid="stExpandSidebarButton"],
     [data-testid="stSidebarCollapseButton"] button,
     [data-testid="stSidebarCollapsedControl"] button {
@@ -564,7 +565,7 @@ THEME_MODES = ["System", "Light", "Dark"]
 LIGHT_VARS = """
         --nx-bg: #ffffff; --nx-bg-alt: #f5f5f7; --nx-bg-soft: #fbfbfd;
         --nx-surface: #ffffff; --nx-surface-2: #ffffff; --nx-field: #ffffff; --nx-input: #f5f5f7; --nx-tab-active: #ffffff;
-        --nx-ink: #1d1d1f; --nx-ink-2: #424245; --nx-muted: #6e6e73; --nx-faint: #86868b;
+        --nx-ink: #1d1d1f; --nx-ink-2: #424245; --nx-muted: #515154; --nx-faint: #6e6e73;
         --nx-line: #e5e5ea; --nx-line-2: #d2d2d7; --nx-hairline: rgba(0, 0, 0, 0.06);
         --nx-hover: rgba(0, 0, 0, 0.04); --nx-btn-hover: #e8e8ed;
         --nx-accent: #0071e3; --nx-accent-hover: #0077ed; --nx-link: #0066cc;
@@ -582,7 +583,7 @@ LIGHT_VARS = """
 DARK_VARS = """
         --nx-bg: #000000; --nx-bg-alt: #1c1c1e; --nx-bg-soft: #0e0e10;
         --nx-surface: #1c1c1e; --nx-surface-2: #2c2c2e; --nx-field: #1c1c1e; --nx-input: #1c1c1e; --nx-tab-active: #3a3a3c;
-        --nx-ink: #f5f5f7; --nx-ink-2: #d1d1d6; --nx-muted: #a1a1a6; --nx-faint: #8e8e93;
+        --nx-ink: #f5f5f7; --nx-ink-2: #e5e5ea; --nx-muted: #b0b0b6; --nx-faint: #98989d;
         --nx-line: #38383a; --nx-line-2: #48484a; --nx-hairline: rgba(255, 255, 255, 0.08);
         --nx-hover: rgba(255, 255, 255, 0.06); --nx-btn-hover: #3a3a3c;
         --nx-accent: #0a84ff; --nx-accent-hover: #409cff; --nx-link: #2997ff;
@@ -606,6 +607,7 @@ WIDGET_CSS = """
     .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stBottomBlockContainer"] { background: var(--nx-bg) !important; color: var(--nx-ink) !important; }
     [data-testid="stMarkdownContainer"], [data-testid="stMarkdownContainer"] strong, [data-testid="stText"] { color: var(--nx-ink); }
     [data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li { color: var(--nx-ink-2); }
+    [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p, .stCaption { color: var(--nx-muted) !important; }
     [data-testid="stSidebarCollapseButton"] svg, [data-testid="stSidebarCollapseButton"] span,
     [data-testid="stExpandSidebarButton"] svg, [data-testid="stExpandSidebarButton"] span,
     [data-testid="stSidebarCollapsedControl"] svg, [data-testid="stSidebarCollapsedControl"] span,
