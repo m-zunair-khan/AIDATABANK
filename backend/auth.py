@@ -14,7 +14,9 @@ import hmac
 import os
 import re
 import secrets
+import smtplib
 import sqlite3
+from email.message import EmailMessage
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
@@ -105,6 +107,38 @@ def ensure_users_table() -> None:
             fetch_all=False,
         )
 
+    if db.is_mysql():
+        db.execute_query(
+            """
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                token_id   INT         AUTO_INCREMENT PRIMARY KEY,
+                user_id    INT         NOT NULL,
+                code_hash  VARCHAR(64) NOT NULL,
+                expires_at DATETIME    NOT NULL,
+                attempts   INT         NOT NULL DEFAULT 0,
+                used       TINYINT     NOT NULL DEFAULT 0,
+                created_at TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_pw_reset_uid (user_id)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            """,
+            fetch_all=False,
+        )
+    else:
+        db.execute_query(
+            """
+            CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                token_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id    INTEGER NOT NULL,
+                code_hash  TEXT    NOT NULL,
+                expires_at TEXT    NOT NULL,
+                attempts   INTEGER NOT NULL DEFAULT 0,
+                used       INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """,
+            fetch_all=False,
+        )
+
     # Ensure default admin exists
     existing_admin = db.execute_query(
         "SELECT user_id FROM users WHERE username = %s",
@@ -148,6 +182,19 @@ def ensure_users_table() -> None:
                     token_hash TEXT PRIMARY KEY,
                     user_id    INTEGER NOT NULL,
                     expires_at TEXT    NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS password_reset_tokens (
+                    token_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id    INTEGER NOT NULL,
+                    code_hash  TEXT    NOT NULL,
+                    expires_at TEXT    NOT NULL,
+                    attempts   INTEGER NOT NULL DEFAULT 0,
+                    used       INTEGER NOT NULL DEFAULT 0,
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                 )
                 """
@@ -814,6 +861,141 @@ def change_user_password(user_id: int, current_password: str, new_password: str)
         except Exception:
             pass
     return True, "Password changed successfully."
+
+
+def _send_reset_email(to_email: str, username: str, code: str) -> bool:
+    """Send a 6-digit password reset code via SMTP if configured. Returns True if sent."""
+    if not (settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD):
+        return False
+    msg = EmailMessage()
+    msg["Subject"] = "NEXUS AI — Password Reset Verification Code"
+    msg["From"] = settings.SMTP_FROM or settings.SMTP_USER
+    msg["To"] = to_email
+    msg.set_content(
+        f"Hi @{username},\n\n"
+        f"Your NEXUS AI password reset verification code is: {code}\n\n"
+        "This code expires in 15 minutes. If you did not request this, you can safely ignore this email.\n"
+    )
+    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
+        server.starttls()
+        server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+        server.send_message(msg)
+    return True
+
+
+def request_password_reset(username: str, email: str) -> Tuple[bool, str, Optional[str]]:
+    """
+    Create a 15-minute 6-digit password reset code after verifying username + registered email.
+    Returns (ok, message, demo_code_if_no_smtp).
+    """
+    ensure_users_table()
+    uname = (username or "").strip()
+    mail = (email or "").strip().lower()
+    if not uname or not mail:
+        return False, "Please enter both your username and registered email address.", None
+
+    user = db.execute_query(
+        "SELECT user_id, username, email FROM users WHERE LOWER(username) = LOWER(%s)",
+        (uname,),
+        fetch_one=True,
+    )
+    if not user:
+        return False, "No account found with that username and registered email.", None
+
+    stored_email = str(user.get("email") or "").strip().lower()
+    if not stored_email:
+        return False, "This account does not have a registered email address. Contact an administrator to reset it.", None
+    if stored_email != mail:
+        return False, "No account found with that username and registered email.", None
+
+    uid = int(user["user_id"])
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    code_hash = hashlib.sha256(code.encode("utf-8")).hexdigest()
+    expires_dt = datetime.datetime.utcnow() + datetime.timedelta(minutes=15)
+    expires_str = expires_dt.strftime("%Y-%m-%d %H:%M:%S")
+
+    db.execute_query("UPDATE password_reset_tokens SET used = 1 WHERE user_id = %s AND used = 0", (uid,), fetch_all=False)
+    db.execute_query(
+        "INSERT INTO password_reset_tokens (user_id, code_hash, expires_at) VALUES (%s, %s, %s)",
+        (uid, code_hash, expires_str),
+        fetch_all=False,
+    )
+
+    try:
+        if _send_reset_email(stored_email, user["username"], code):
+            return True, f"A 6-digit verification code was sent to {stored_email} (valid for 15 minutes).", None
+    except Exception:
+        pass
+
+    return True, "Verification code generated (valid for 15 minutes).", code
+
+
+def complete_password_reset(username: str, code: str, new_password: str) -> Tuple[bool, str]:
+    """Verify the 6-digit reset code and update the user's password in MySQL + SQLite."""
+    ensure_users_table()
+    uname = (username or "").strip()
+    cleaned_code = re.sub(r"\s+", "", code or "")
+    if not uname:
+        return False, "Username is required."
+    if not re.fullmatch(r"\d{6}", cleaned_code):
+        return False, "Please enter the 6-digit verification code."
+    if len(new_password or "") < 6:
+        return False, "New password must be at least 6 characters."
+
+    user = db.execute_query(
+        "SELECT user_id, username FROM users WHERE LOWER(username) = LOWER(%s)",
+        (uname,),
+        fetch_one=True,
+    )
+    if not user:
+        return False, "Account not found."
+
+    uid = int(user["user_id"])
+    tok = db.execute_query(
+        "SELECT token_id, code_hash, expires_at, attempts FROM password_reset_tokens "
+        "WHERE user_id = %s AND used = 0 ORDER BY token_id DESC LIMIT 1",
+        (uid,),
+        fetch_one=True,
+    )
+    if not tok:
+        return False, "No active reset code found. Please request a new verification code."
+
+    exp = tok["expires_at"]
+    if isinstance(exp, str):
+        exp = datetime.datetime.strptime(exp[:19], "%Y-%m-%d %H:%M:%S")
+    if exp < datetime.datetime.utcnow():
+        db.execute_query("UPDATE password_reset_tokens SET used = 1 WHERE token_id = %s", (tok["token_id"],), fetch_all=False)
+        return False, "Verification code has expired. Please request a new one."
+
+    if int(tok.get("attempts") or 0) >= 5:
+        db.execute_query("UPDATE password_reset_tokens SET used = 1 WHERE token_id = %s", (tok["token_id"],), fetch_all=False)
+        return False, "Too many incorrect attempts. Please request a new verification code."
+
+    expected_hash = tok["code_hash"]
+    given_hash = hashlib.sha256(cleaned_code.encode("utf-8")).hexdigest()
+    if not hmac.compare_digest(given_hash, expected_hash):
+        db.execute_query(
+            "UPDATE password_reset_tokens SET attempts = attempts + 1 WHERE token_id = %s",
+            (tok["token_id"],),
+            fetch_all=False,
+        )
+        return False, "Incorrect verification code."
+
+    new_hash = hash_password(new_password)
+    db.execute_query("UPDATE users SET password_hash = %s WHERE user_id = %s", (new_hash, uid), fetch_all=False)
+    db.execute_query("UPDATE password_reset_tokens SET used = 1 WHERE token_id = %s", (tok["token_id"],), fetch_all=False)
+    db.execute_query("DELETE FROM user_sessions WHERE user_id = %s", (uid,), fetch_all=False)
+
+    if db.is_mysql() and settings.SQLITE_PATH.exists():
+        try:
+            conn = sqlite3.connect(str(settings.SQLITE_PATH), timeout=15)
+            conn.execute("UPDATE users SET password_hash = ? WHERE username = ?", (new_hash, user["username"]))
+            conn.commit()
+            conn.close()
+        except Exception:
+            pass
+
+    return True, "Password reset successfully! You can now sign in with your new password."
 
 
 def get_user_reviews(username: str) -> List[Dict[str, Any]]:

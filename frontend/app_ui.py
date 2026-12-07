@@ -3876,9 +3876,10 @@ def _open_welcome_auth_dialog() -> None:
     )
 
     if mode == _AUTH_MODES[0]:
+        st.session_state.pop("welcome_forgot_pw", None)
         with st.form("welcome_signup_form", border=False):
             s_user = st.text_input("Username", placeholder="3-50 chars (letters, numbers, _ or -)")
-            s_email = st.text_input("Email (optional)", placeholder="you@example.com")
+            s_email = st.text_input("Email (recommended for password recovery)", placeholder="you@example.com")
             s_pass = st.text_input("Password (min 6 characters)", type="password")
             s_pass2 = st.text_input("Confirm password", type="password")
             s_btn = st.form_submit_button("Create Account", type="primary", use_container_width=True)
@@ -3893,7 +3894,60 @@ def _open_welcome_auth_dialog() -> None:
                         st.rerun()
                     else:
                         st.error(msg)
+    elif st.session_state.get("welcome_forgot_pw"):
+        if st.button("← Back to Sign in", key="welcome_back_to_signin", use_container_width=True):
+            st.session_state.pop("welcome_forgot_pw", None)
+            st.session_state.pop("reset_step_username", None)
+            st.session_state.pop("reset_demo_code", None)
+            st.rerun(scope="fragment")
+
+        if not st.session_state.get("reset_step_username"):
+            st.caption("Enter your username and registered email to receive a 6-digit verification code.")
+            with st.form("welcome_forgot_req_form", border=False):
+                f_user = st.text_input("Username", placeholder="Enter your username")
+                f_email = st.text_input("Registered Email", placeholder="you@example.com")
+                f_btn = st.form_submit_button("Send Verification Code", type="primary", use_container_width=True)
+                if f_btn:
+                    ok, msg, demo_code = auth.request_password_reset(f_user, f_email)
+                    if ok:
+                        st.session_state["reset_step_username"] = f_user.strip()
+                        st.session_state["reset_demo_code"] = demo_code or ""
+                        st.session_state["reset_req_msg"] = msg
+                        st.rerun(scope="fragment")
+                    else:
+                        st.error(msg)
+        else:
+            req_msg = st.session_state.get("reset_req_msg", "Verification code generated.")
+            demo_code = st.session_state.get("reset_demo_code")
+            if demo_code:
+                st.info(f"{req_msg} Your verification code is **{demo_code}** (valid for 15 minutes).")
+            else:
+                st.success(req_msg)
+
+            with st.form("welcome_forgot_confirm_form", border=False):
+                c_code = st.text_input("6-Digit Verification Code", placeholder="123456", max_chars=6)
+                c_pass = st.text_input("New Password (min 6 characters)", type="password")
+                c_pass2 = st.text_input("Confirm New Password", type="password")
+                c_btn = st.form_submit_button("Reset Password", type="primary", use_container_width=True)
+                if c_btn:
+                    if c_pass != c_pass2:
+                        st.error("New passwords do not match.")
+                    else:
+                        ok, msg = auth.complete_password_reset(
+                            st.session_state["reset_step_username"], c_code, c_pass
+                        )
+                        if ok:
+                            st.session_state.pop("welcome_forgot_pw", None)
+                            st.session_state.pop("reset_step_username", None)
+                            st.session_state.pop("reset_demo_code", None)
+                            st.session_state["reset_done_msg"] = msg
+                            st.rerun(scope="fragment")
+                        else:
+                            st.error(msg)
     else:
+        done_msg = st.session_state.pop("reset_done_msg", None)
+        if done_msg:
+            st.success(done_msg)
         with st.form("welcome_login_form", border=False):
             l_user = st.text_input("Username", placeholder="Enter your username (case-sensitive)")
             l_pass = st.text_input("Password", type="password", placeholder="Enter your password (case-sensitive)")
@@ -3907,6 +3961,9 @@ def _open_welcome_auth_dialog() -> None:
                     st.rerun()
                 else:
                     st.error(msg)
+        if st.button("Forgot password?", key="welcome_forgot_pw_btn", use_container_width=True):
+            st.session_state["welcome_forgot_pw"] = True
+            st.rerun(scope="fragment")
         render_html('<div class="nx-auth-hint">Admins use the same sign-in.</div>')
 
 

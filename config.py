@@ -54,6 +54,13 @@ class Settings:
     GEMINI_API_KEY: str = _get_setting("GEMINI_API_KEY", "")
     GEMINI_MODEL: str = _get_setting("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
+    # Optional SMTP settings for Forgot Password email delivery
+    SMTP_HOST: str = _get_setting("SMTP_HOST", "")
+    SMTP_PORT: int = int(_get_setting("SMTP_PORT", "587") or "587")
+    SMTP_USER: str = _get_setting("SMTP_USER", "")
+    SMTP_PASSWORD: str = _get_setting("SMTP_PASSWORD", "")
+    SMTP_FROM: str = _get_setting("SMTP_FROM", "")
+
     # DSA configurations
     CACHE_CAPACITY: int = 128
     CACHE_TTL: int = 300  # 5 minutes
