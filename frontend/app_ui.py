@@ -48,9 +48,13 @@ if (
     or "suggested_model_names" not in inspect.signature(data.discover_models).parameters
     or not hasattr(data, "get_value_rankings")
     or "suggested_model_names" not in getattr(_ri_mod.InterpretedRequirements, "model_fields", {})
+    or not hasattr(auth, "request_password_reset")
+    or not hasattr(auth, "complete_password_reset")
 ):
+    import config as _cfg_mod
     import backend.services.backend_service as _bs_mod
     import backend.services as _services_mod
+    importlib.reload(_cfg_mod)
     importlib.reload(_bs_mod)
     importlib.reload(_ri_mod)
     importlib.reload(_services_mod)
@@ -3732,12 +3736,21 @@ def page_analytics():
 # ==============================================================================
 # PRE-APP ONBOARDING & MANDATORY SIGN-UP / SIGN-IN GATE (NO GUEST MODE)
 # ==============================================================================
-def _hero_html(sub_html: str, title_html: str = 'Find your <span class="nx-grad">AI.</span>') -> str:
+def _hero_html(
+    sub_html: str,
+    title_html: str = 'Find your <span class="nx-grad">AI.</span>',
+    show_eyebrow: bool = True,
+) -> str:
     """Hero with the floating clay illustration beside the headline."""
+    eyebrow = (
+        f'<div class="nx-hero-eyebrow nx-brand-eyebrow">{brand_mark(20)}<b>NEXUS AI</b><span class="nx-eyebrow-dot">·</span>{html.escape(BRAND_TAGLINE)}</div>'
+        if show_eyebrow
+        else f'<div class="nx-hero-eyebrow nx-brand-eyebrow">{html.escape(BRAND_TAGLINE)}</div>'
+    )
     return f"""
     <div class="nx-hero nx-hero-art">
         <div class="nx-hero-text">
-            <div class="nx-hero-eyebrow nx-brand-eyebrow">{brand_mark(20)}<b>NEXUS AI</b><span class="nx-eyebrow-dot">·</span>{html.escape(BRAND_TAGLINE)}</div>
+            {eyebrow}
             <div class="nx-hero-title">{title_html}</div>
             <p class="nx-hero-sub">{sub_html}</p>
         </div>
@@ -3978,6 +3991,7 @@ def page_welcome():
     render_html(_hero_html(
         "Tell us what you want to accomplish, and NEXUS AI will help you discover suitable AI models, compare their capabilities, and understand their estimated costs.",
         title_html='Find the Right <span class="nx-grad">AI Model</span> for Your Needs.',
+        show_eyebrow=False,
     ))
     _, cta_col, _ = st.columns([1.3, 2.4, 1.3])
     with cta_col:
