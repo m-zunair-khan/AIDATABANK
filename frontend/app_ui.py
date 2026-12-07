@@ -4565,6 +4565,28 @@ def page_admin():
         return
 
     pending = auth.get_pending_reviews_admin()
+    incidents = auth.get_all_incidents_admin()
+    users_rows = auth.get_all_users_admin()
+    all_m_cnt = len(data.get_model_selection_list())
+    open_inc_cnt = sum(1 for i in incidents if str(i.get("status", "")).lower() in ("open", "investigating", "confirmed"))
+
+    adm_kpis = [
+        ("Pending Reviews", str(len(pending)), "Awaiting moderation", "--nx-amber"),
+        ("Open Incidents", str(open_inc_cnt), f"Out of {len(incidents)} total", "--nx-red" if open_inc_cnt else "--nx-green"),
+        ("Registered Users", str(len(users_rows)), "Active accounts", "--nx-accent"),
+        ("Active Models", str(all_m_cnt), "Live in catalog", "--nx-green"),
+    ]
+    ak_cols = st.columns(4)
+    for col, (lbl, val, sub, var_name) in zip(ak_cols, adm_kpis):
+        with col:
+            render_html(f"""
+            <div class="nexus-kpi-card" style="min-height: 108px; border-left: 3px solid var({var_name});">
+                <div class="nexus-kpi-label">{html.escape(lbl)}</div>
+                <div class="nexus-kpi-val" style="font-size: 1.7rem; color: var({var_name});">{html.escape(val)}</div>
+                <div style="font-size: 0.76rem; color: var(--nx-muted); margin-top: 4px;">{html.escape(sub)}</div>
+            </div>
+            """)
+
     tab_mod, tab_inc, tab_models, tab_sync, tab_users, tab_audit = st.tabs([
         f"Review Moderation ({len(pending)})",
         "Incident Triage",
@@ -4601,12 +4623,11 @@ def page_admin():
         approved_revs = auth.get_approved_reviews_admin(limit=25)
         with st.expander(f"Recently Approved Reviews ({len(approved_revs)})", expanded=False):
             if approved_revs:
-                st.dataframe(pd.DataFrame(approved_revs), width="stretch", hide_index=True)
+                _render_styled_data_table(pd.DataFrame(approved_revs), lab_col="", model_col="version_name", rank_col="")
             else:
                 st.info("No approved reviews found.")
 
     with tab_inc:
-        incidents = auth.get_all_incidents_admin()
         statuses = ["open", "investigating", "confirmed", "resolved", "wont_fix"]
         inc_h1, inc_h2 = st.columns([3, 1.5])
         with inc_h1:
@@ -4759,15 +4780,14 @@ def page_admin():
                 "last_synced": "Last Synced",
             })
             df_sync = df_sync[["Benchmark", "Official (Live)", "Seeded (Baseline)", "Total Scores", "Last Synced"]]
-            st.dataframe(df_sync, width="stretch", hide_index=True)
+            _render_styled_data_table(df_sync, lab_col="", model_col="Benchmark", rank_col="")
         else:
             st.info("No benchmark sync data available.")
 
     with tab_users:
         st.markdown("#### Registered Users Directory")
-        users_rows = auth.get_all_users_admin()
         if users_rows:
-            st.dataframe(pd.DataFrame(users_rows), width="stretch", hide_index=True)
+            _render_styled_data_table(pd.DataFrame(users_rows), lab_col="", model_col="username", rank_col="")
         else:
             st.info("No registered users found.")
 
@@ -4790,7 +4810,7 @@ def page_admin():
         st.markdown("#### Database Table Row Counts (18 Tables)")
         t_counts = auth.get_table_counts_admin()
         df_tc = pd.DataFrame([{"Table": k, "Rows": v} for k, v in t_counts.items()])
-        st.dataframe(df_tc, width="stretch", hide_index=True)
+        _render_styled_data_table(df_tc, lab_col="", model_col="Table", rank_col="")
 
     with tab_audit:
         st.markdown("#### Activity Analytics Dashboard")
@@ -4851,13 +4871,13 @@ def page_admin():
             df_vol = df_vol.sort_values("Day")
             chart_vol = (
                 alt.Chart(df_vol)
-                .mark_line(point=True, strokeWidth=2, color="var(--nx-accent)")
+                .mark_line(point=True, strokeWidth=2.5, color="#0a84ff")
                 .encode(
                     x=alt.X("Day:T", title="Date"),
                     y=alt.Y("Searches:Q", title="Searches"),
                     tooltip=["Day:T", "Searches:Q"],
                 )
-                .properties(height=200)
+                .properties(height=220)
             )
             st.altair_chart(apply_altair_dark_theme(chart_vol), width="stretch")
         else:
@@ -4866,7 +4886,7 @@ def page_admin():
         st.markdown("**Filter Usage Log**")
         fil_rows = analytics_data.get("filter_usage", [])
         if fil_rows:
-            st.dataframe(pd.DataFrame(fil_rows), width="stretch", hide_index=True)
+            _render_styled_data_table(pd.DataFrame(fil_rows), lab_col="", model_col="", rank_col="")
         else:
             st.info("No filter usage recorded yet.")
 
