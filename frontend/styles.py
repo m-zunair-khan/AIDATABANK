@@ -843,24 +843,34 @@ FX_CSS = """
     .stFormSubmitButton > button:active, [data-testid="stButtonGroup"] button:active { transform: scale(0.97); }
     a:focus-visible, [tabindex]:focus-visible, summary:focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 2px; border-radius: 8px; }
     [data-testid="stButtonGroup"] button:focus-visible { box-shadow: 0 0 0 3px var(--nx-focus-strong) !important; }
+    .nexus-winner-item, .nexus-model-card, .nexus-match-card, .nexus-verdict-box {
+        transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+    }
+    .nexus-winner-item:hover { transform: translateY(-2px); box-shadow: var(--nx-shadow); }
 
     @media (prefers-reduced-motion: no-preference) {
         @keyframes nx-float { 0%, 100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-10px) rotate(-1.5deg); } }
-        .nx-hero-img { animation: nx-float 6.5s ease-in-out infinite; }
+        @keyframes nx-enter {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .nx-hero-text, .nexus-page-title { animation: nx-enter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+        .nexus-page-desc, .nx-statline { animation: nx-enter 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both; }
+        .nx-hero-img { animation: nx-enter 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.1s both, nx-float 6.5s ease-in-out 0.6s infinite; }
         .nx-empty-art { animation: nx-float 7s ease-in-out infinite; }
 
         @supports (animation-timeline: view()) {
             @keyframes nx-reveal {
-                from { opacity: 0; transform: translateY(28px) scale(0.985); }
+                from { opacity: 0; transform: translateY(38px) scale(0.97); }
                 to { opacity: 1; transform: translateY(0) scale(1); }
             }
             @keyframes nx-parallax { from { translate: 0 0; opacity: 1; } to { translate: 0 -70px; opacity: 0.35; } }
             .nx-section, .nx-section-title, .nx-section-sub, .nx-matchup, .nexus-onboard-card,
-            .nx-logo-strip, .nx-goal, .nexus-steps-strip, .nx-statline,
-            .nexus-model-card, .nexus-match-card, .nx-footer, [data-testid="stExpander"] {
+            .nx-logo-strip, .nx-goal, .nexus-steps-strip, .nexus-winner-item, .nexus-verdict-box,
+            .nexus-model-card, .nexus-match-card, .nexus-table-container, .nx-footer, [data-testid="stExpander"] {
                 animation: nx-reveal cubic-bezier(0.22, 1, 0.36, 1) both;
                 animation-timeline: view();
-                animation-range: entry 0% entry 35%;
+                animation-range: entry 0% cover 30%;
             }
             .nx-hero-visual {
                 animation: nx-parallax linear both;
