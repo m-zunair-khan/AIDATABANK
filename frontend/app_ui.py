@@ -133,7 +133,6 @@ def _push_flash(message: str, icon: str = "✅") -> None:
 if "_flash_msg" in st.session_state and st.session_state["_flash_msg"]:
     _f_msg, _f_icon = st.session_state.pop("_flash_msg")
     st.toast(_f_msg, icon=_f_icon)
-    st.success(_f_msg)
 
 
 @st.cache_resource
@@ -1776,7 +1775,7 @@ def page_leaderboard():
     sym = curr_info["symbol"]
 
     with tab_score:
-        l_col1, l_col2, l_col3 = st.columns([2.8, 2.0, 1.8])
+        l_col1, l_col2 = st.columns([2.8, 2.2])
         with l_col1:
             preferred = "SWE-bench Verified" if "SWE-bench Verified" in bench_dict else list(bench_dict.keys())[0]
             sel_suite = st.selectbox("Benchmark Suite", list(bench_dict.keys()), index=list(bench_dict.keys()).index(preferred), help="Pick one standardized test category (such as Coding, Math, or Reasoning) to rank models fairly.", key="lead_suite_sel")
@@ -1784,14 +1783,8 @@ def page_leaderboard():
         with l_col2:
             provider_list, _, _ = data.get_filter_options()
             lead_lab_filter = st.multiselect("Filter by Lab", provider_list, default=[], placeholder="All Labs", help="Show only models from specific AI companies.", key="lead_lab_filter")
-        with l_col3:
-            lead_cap_filter = st.selectbox(
-                "Capability Filter",
-                ["All", "Tool Calling", "Reasoning", "Vision", "Image Gen", "Free Only"],
-                help="Filter for specific abilities like tool calling, image reading, or free models.",
-                key="lead_cap_filter",
-            )
 
+        lead_cap_filter = "All"
         lead_max_price = None
         lead_cot_only = False
         lead_verified_only = st.checkbox("Official Benchmarks Only", value=False, help="Hide seeded baseline checks and show only live Official leaderboard scores.", key="lead_verified_only")
@@ -1858,7 +1851,7 @@ def page_leaderboard():
 
     with tab_value:
         st.markdown("#### Value Rankings (Quality per Dollar on One Comparable Benchmark)")
-        vc1, vc2, vc3 = st.columns([2.6, 2.0, 1.8])
+        vc1, vc2 = st.columns([2.6, 2.2])
         with vc1:
             v_pref = "SWE-bench Verified" if "SWE-bench Verified" in bench_dict else list(bench_dict.keys())[0]
             v_suite_name = st.selectbox("Benchmark for Value Comparison", list(bench_dict.keys()), index=list(bench_dict.keys()).index(v_pref), help="Pick one benchmark test to measure quality per dollar fairly.", key="val_suite_sel")
@@ -1866,8 +1859,7 @@ def page_leaderboard():
         with vc2:
             provider_list, _, _ = data.get_filter_options()
             val_labs = st.multiselect("Filter by Lab", provider_list, default=[], placeholder="All Labs", help="Limit Value Rankings to specific AI providers.", key="val_lab_filter")
-        with vc3:
-            val_cap = st.selectbox("Capability Filter", ["All", "Tool Calling", "Reasoning", "Vision", "Image Gen", "Free Only"], help="Filter for models with specific features.", key="val_cap_filter")
+        val_cap = "All"
 
         vf1, vf2, vf3 = st.columns(3)
         with vf1:
@@ -3473,7 +3465,7 @@ def page_analytics():
     provider_opts, _, _ = data.get_filter_options()
     report_list = list(data.ANALYTICS_REPORTS.keys())
 
-    rb1, rb2, rb3 = st.columns([3, 2, 1.8])
+    rb1, rb2 = st.columns([3, 2.2])
     with rb1:
         sel_report = st.selectbox(
             "Select Analytical Report Suite:",
@@ -3491,13 +3483,7 @@ def page_analytics():
             help="Filter analytical cohort by foundation provider.",
             key="analytics_labs_filter"
         )
-    with rb3:
-        an_group = st.selectbox(
-            "Group Dimension:",
-            ["Lab", "Country", "Capability", "Price Tier"],
-            index=0,
-            key="analytics_group_by_sel"
-        )
+    an_group = "Lab"
 
     an_suite_id = 1
     an_price_axis = "Input"
@@ -4380,11 +4366,11 @@ def page_account():
     <div class="nexus-profile-hero">
         <div class="nexus-avatar">{html.escape(_initials(uname))}</div>
         <div style="min-width: 0; flex: 1;">
-            <div style="font-size: 1.5rem; font-weight: 750; color: #F1F5F9; letter-spacing: -0.02em;">
+            <div style="font-size: 1.45rem; font-weight: 700; color: var(--nx-ink); letter-spacing: -0.02em;">
                 @{html.escape(str(uname))}
             </div>
-            <div style="font-size: 0.84rem; color: #A9B4C7; margin-top: 2px;">
-                {role_label} · User ID {html.escape(str(uid or '—'))}{member_since}
+            <div style="font-size: 0.85rem; color: var(--nx-muted); margin-top: 2px;">
+                {role_label}{member_since}
             </div>
         </div>
         <span class="nexus-badge badge-lime" style="font-size: 0.70rem; padding: 4px 10px;">{role_badge}</span>

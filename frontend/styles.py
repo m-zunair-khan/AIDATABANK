@@ -499,6 +499,19 @@ THEME_CSS = """
     .nexus-rank-pill.plain { background: var(--nx-bg-alt); color: var(--nx-ink); }
     .nexus-preset-btn { border-radius: 999px; }
 
+    /* ---------- Profile hero ---------- */
+    .nexus-profile-hero {
+        display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+        background: var(--nx-bg-alt); border: 1px solid var(--nx-line);
+        border-radius: var(--nx-radius); padding: 20px 24px; margin-bottom: 16px;
+    }
+    .nexus-avatar {
+        width: 52px; height: 52px; border-radius: 50%; flex-shrink: 0;
+        background: var(--nx-accent); color: var(--nx-on-accent);
+        display: flex; align-items: center; justify-content: center;
+        font-weight: 700; font-size: 1.15rem; letter-spacing: 0.02em;
+    }
+
     /* ---------- HTML tables ---------- */
     .nexus-table-container { overflow-x: auto; max-height: 540px; overflow-y: auto; border-radius: var(--nx-radius); background: var(--nx-surface); box-shadow: var(--nx-shadow); border: 1px solid var(--nx-line) !important; }
     .nexus-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
