@@ -73,6 +73,9 @@ class InterpretedRequirements(BaseModel):
         "reasoning",
         "long_context",
     ] = "balanced"
+    search_keywords: List[str] = Field(default_factory=list)
+    suggested_model_names: List[str] = Field(default_factory=list)
+    unsupported_note: str = ""
     notes: str = ""
     interpreter_source: Literal["gemini", "local_parser"] = "local_parser"
     status_message: str = ""
@@ -249,6 +252,33 @@ def _rule_based_interpret(prompt_text: str, active_currency: str = "USD ($)") ->
     if usage_assumed:
         notes_parts.append(f"Using an adjustable assumption of {daily_reqs} requests/day ({avg_in} input + {avg_out} output tokens each).")
 
+    # Detect out-of-catalog modalities/requests honestly while keeping closest DB matches
+    unsupported_parts = []
+    if re.search(r"\b(video|sora|runway|kling|animate|movie)\b", low):
+        unsupported_parts.append("native video generation is not in our current 209-model text/vision/image registry")
+    if re.search(r"\b(voice|audio|speech|tts|stt|whisper|music|song|podcast)\b", low):
+        unsupported_parts.append("dedicated voice cloning / audio generation models are not in our current registry")
+    if re.search(r"\b(3d|cad|blender|mesh)\b", low):
+        unsupported_parts.append("native 3D model generation is not in our current registry")
+
+    unsupported_note = ""
+    if unsupported_parts:
+        unsupported_note = (
+            "Heads up: " + "; ".join(unsupported_parts).capitalize()
+            + ". Showing the closest real models available in our database instead."
+        )
+
+    _stop = {
+        "need", "want", "looking", "find", "model", "models", "help", "with", "under", "about",
+        "free", "cheap", "best", "good", "please", "tell", "give", "using", "used", "that", "this",
+        "from", "have", "into", "month", "monthly", "daily", "budget", "cost", "price",
+    }
+    kw_tokens = [
+        tok for tok in re.findall(r"[a-z0-9][a-z0-9\-\.]{2,}", low)
+        if tok not in _stop and not tok.isdigit()
+    ]
+    search_keywords = list(dict.fromkeys(kw_tokens))[:8]
+
     return InterpretedRequirements(
         raw_prompt=text,
         intended_task=intended_task,
@@ -265,6 +295,8 @@ def _rule_based_interpret(prompt_text: str, active_currency: str = "USD ($)") ->
         required_capabilities=caps,
         reasoning_required=reasoning_required,
         priority=priority,
+        search_keywords=search_keywords,
+        unsupported_note=unsupported_note,
         notes=" ".join(notes_parts) or "All criteria extracted directly from your request.",
         interpreter_source="local_parser",
         status_message="Parsed locally using structured rules (review and edit any detail below).",
@@ -288,15 +320,22 @@ def _call_gemini_interpreter(prompt_text: str, active_currency: str) -> Optional
     _LAST_GEMINI_CALL_TS = now
 
     system_instruction = (
-        "You are a requirement parser for an AI model catalog. "
-        "Extract ONLY the user's requirements into JSON. NEVER recommend or invent specific AI model names, "
-        "prices, or benchmark scores. Map intended_task strictly to one of: "
+        "You are a requirement parser and model-matching assistant for an AI model catalog containing 209 "
+        "text, coding, reasoning, vision (image reading), tool-calling, and image-generation models. "
+        "Extract the user's structured requirements into JSON. NEVER invent prices or benchmark scores. "
+        "Map intended_task strictly to the closest option in: "
         + ", ".join(VALID_USE_CASES)
         + ". Map priority strictly to one of: "
         + ", ".join(VALID_PRIORITIES)
         + ". Only include capabilities from: "
         + ", ".join(VALID_CAPABILITIES)
-        + ". If the user did not specify monthly_budget, return null and budget_assumed=true. "
+        + ". Extract up to 8 short search_keywords from the prompt (e.g. 'python', 'medical', 'pdf', 'urdu'). "
+        "In suggested_model_names, list up to 5 real AI model names (e.g. 'Claude Sonnet 4', 'Gemini 2.5 Flash', 'GPT-4o', 'DeepSeek R1') "
+        "that best fit the user's request — our backend will check which of those exist in our 209-model database and show ONLY verified database records. "
+        "If the user asks for something NOT supported by text/vision/image-gen models (such as native video generation, "
+        "voice cloning, 3D modeling, or a model outside the catalog), explain that gap honestly in unsupported_note "
+        "while still mapping to the closest supported task and keywords. "
+        "If the user did not specify monthly_budget, return null and budget_assumed=true. "
         "If the user did not specify request volume, set usage_assumed=true."
     )
 
@@ -321,6 +360,9 @@ def _call_gemini_interpreter(prompt_text: str, active_currency: str) -> Optional
                     "required_capabilities": {"type": "ARRAY", "items": {"type": "STRING"}},
                     "reasoning_required": {"type": "BOOLEAN"},
                     "priority": {"type": "STRING", "enum": VALID_PRIORITIES},
+                    "search_keywords": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "suggested_model_names": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "unsupported_note": {"type": "STRING"},
                     "notes": {"type": "STRING"},
                 },
                 "required": [
@@ -337,12 +379,20 @@ def _call_gemini_interpreter(prompt_text: str, active_currency: str) -> Optional
         },
     }
 
-    model_name = settings.GEMINI_MODEL or "gemini-2.5-flash"
+    model_name = settings.GEMINI_MODEL or "gemini-3.5-flash-lite"
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
 
     try:
-        resp = requests.post(url, json=payload, timeout=8)
-        if resp.status_code != 200:
+        resp = None
+        for attempt in range(2):
+            resp = requests.post(url, json=payload, timeout=10)
+            if resp.status_code == 200:
+                break
+            if resp.status_code in (429, 500, 502, 503, 504) and attempt == 0:
+                time.sleep(0.6)
+                continue
+            return None
+        if resp is None or resp.status_code != 200:
             return None
         body = resp.json()
         raw_text = body["candidates"][0]["content"]["parts"][0]["text"]
@@ -384,6 +434,9 @@ def _call_gemini_interpreter(prompt_text: str, active_currency: str) -> Optional
             required_capabilities=parsed.get("required_capabilities") or [],
             reasoning_required=bool(parsed.get("reasoning_required", False)),
             priority=parsed.get("priority") or "balanced",
+            search_keywords=[str(k).strip().lower() for k in (parsed.get("search_keywords") or []) if str(k).strip()][:8],
+            suggested_model_names=[str(m).strip() for m in (parsed.get("suggested_model_names") or []) if str(m).strip()][:6],
+            unsupported_note=str(parsed.get("unsupported_note") or "").strip(),
             notes=str(parsed.get("notes") or ""),
             interpreter_source="gemini",
             status_message="Requirements interpreted via Gemini AI and validated on backend.",

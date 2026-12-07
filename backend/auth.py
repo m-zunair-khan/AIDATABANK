@@ -750,6 +750,19 @@ def get_user_email(user_id: int) -> str:
         return ""
 
 
+def get_user_created_at(user_id: int) -> str:
+    """Return the account creation date (YYYY-MM-DD) or empty string."""
+    ensure_users_table()
+    try:
+        row = db.execute_query(
+            "SELECT created_at FROM users WHERE user_id = %s", (user_id,), fetch_one=True
+        )
+        raw = row.get("created_at") if row else None
+        return str(raw)[:10] if raw else ""
+    except Exception:
+        return ""
+
+
 def update_user_email(user_id: int, new_email: str) -> Tuple[bool, str]:
     """Update a user's email address. Returns (success, message)."""
     ensure_users_table()

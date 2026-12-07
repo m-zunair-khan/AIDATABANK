@@ -245,7 +245,11 @@ def init_sqlite_schema(conn: sqlite3.Connection):
     FROM model_versions mv
     JOIN model_families mf ON mv.family_id = mf.family_id
     JOIN providers p ON mf.provider_id = p.provider_id
-    LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id;
+    LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+        AND ph.effective_date = (
+            SELECT MAX(ph2.effective_date) FROM pricing_history ph2
+            WHERE ph2.version_id = mv.version_id
+        );
 
     DROP VIEW IF EXISTS v_top_rated_models;
     CREATE VIEW v_top_rated_models AS
@@ -279,6 +283,10 @@ def init_sqlite_schema(conn: sqlite3.Connection):
     LEFT JOIN model_families mf ON p.provider_id = mf.provider_id
     LEFT JOIN model_versions mv ON mf.family_id = mv.family_id
     LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+        AND ph.effective_date = (
+            SELECT MAX(ph2.effective_date) FROM pricing_history ph2
+            WHERE ph2.version_id = mv.version_id
+        )
     GROUP BY p.provider_id;
 
     DROP VIEW IF EXISTS v_model_benchmark_summary;
@@ -306,10 +314,14 @@ def init_sqlite_schema(conn: sqlite3.Connection):
     FROM model_versions mv
     JOIN model_families mf ON mv.family_id = mf.family_id
     JOIN providers p ON mf.provider_id = p.provider_id
-    LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id;
+    LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+        AND ph.effective_date = (
+            SELECT MAX(ph2.effective_date) FROM pricing_history ph2
+            WHERE ph2.version_id = mv.version_id
+        );
     """)
     conn.commit()
-    print("[*] Created 17 tables and 6 views in SQLite")
+    print("[*] Created normalized tables and 6 views in SQLite")
 
 
 def seed():
@@ -627,7 +639,7 @@ def seed():
 
     print("\n[+] DATABASE SEEDING COMPLETED SUCCESSFULLY!")
     print(f"[*] Backend Mode: {get_db_mode()}")
-    print("All 17 tables populated with realistic, production-grade AI model data!")
+    print("All tables populated with realistic, production-grade AI model data!")
 
 
 if __name__ == "__main__":

@@ -380,7 +380,8 @@ class BackendService:
     def get_all_recent_incidents(limit: int = 20) -> List[Dict[str, Any]]:
         """Fetches recent incident & bug reports across all models."""
         return db.execute_query("""
-            SELECT er.report_id, mv.version_name, er.error_type, er.severity, er.description, er.status, er.created_at
+            SELECT er.report_id, er.version_id, mv.version_name, er.error_type,
+                   er.severity, er.description, er.status, er.created_at
             FROM error_reports er
             JOIN model_versions mv ON er.version_id = mv.version_id
             ORDER BY er.created_at DESC LIMIT %s

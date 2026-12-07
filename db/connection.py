@@ -35,6 +35,12 @@ def _init_mysql():
             "database": settings.DB_NAME,
             "connection_timeout": 5,
             "autocommit": True,
+            # Match the collation used by every table in schema.sql. Without this
+            # MySQL 8 defaults new session literals to utf8mb4_0900_ai_ci, which
+            # makes stored-procedure string comparisons fail with "Illegal mix of
+            # collations" when they compare a parameter against a column.
+            "charset": "utf8mb4",
+            "collation": "utf8mb4_unicode_ci",
         }
         ssl_ca = settings.DB_SSL_CA or "ca.pem"
         ssl_ca_path = os.path.join(str(settings.BASE_DIR), ssl_ca) if not os.path.isabs(ssl_ca) else ssl_ca

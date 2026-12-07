@@ -52,7 +52,7 @@ Designed for dual academic evaluation in both **DBMS Course** and **DSA Course**
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                              RELATIONAL DATABASE ENGINE (MySQL 8.x / SQLite)                           │
 │                                                                                                        │
-│   17 Tables (3NF)  │  6 SQL Views  │  3 Triggers  │  5 Stored Procedures  │  16 Performance Indexes     │
+│   19 Tables (17 core + auth)  │  6 Views  │  3 Triggers  │  5 Procedures  │  20 Indexes          │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -60,8 +60,8 @@ Designed for dual academic evaluation in both **DBMS Course** and **DSA Course**
 
 ## 🗄️ DBMS Engineering Showcase
 
-### 17 Normalized Relational Tables (3NF)
-Every table is normalized into Third Normal Form (3NF) with referential integrity, domain constraints, and appropriate cascade actions:
+### Normalized Relational Tables (3NF)
+Every table is normalized into Third Normal Form (3NF) with referential integrity, domain constraints, and appropriate cascade actions. The 17 catalog/analytics tables below are complemented by `users` and `user_sessions` for authentication (19 tables total):
 
 | # | Table Name | Description | Key Relationships |
 |---|---|---|---|
@@ -145,19 +145,25 @@ DB_USER=root
 DB_PASSWORD=
 DB_NAME=ai_registry
 ```
-*(Note: If cloud MySQL is offline, the backend automatically and seamlessly switches to the included SQLite database in `data/ai_registry.db` without crashing!)*
+*(Note: If cloud MySQL is offline, the backend automatically and seamlessly switches to the included SQLite database in `db/ai_registry.db` without crashing!)*
 
 ### 2. Populate Database (100+ Models)
 ```bash
 .\venv\Scripts\python.exe seed_database.py
 ```
 
-### 3. Run Automated Test Suite
+### 3. Install Database Objects (Triggers & Stored Procedures)
+```bash
+.\venv\Scripts\python.exe -m db.apply_objects
+```
+This idempotent installer creates the 3 triggers and 5 stored procedures on MySQL, or the SQLite-compatible triggers when running in fallback mode.
+
+### 4. Run Automated Test Suite
 ```bash
 .\venv\Scripts\python.exe test_api.py
 ```
 
-### 4. Start the Backend API Server
+### 5. Start the Backend API Server
 ```bash
 # Option A: Double click run.bat
 # Option B: Run via terminal
@@ -209,7 +215,7 @@ X-Session-ID: <unique_user_or_browser_session_string>
 - `POST /api/reviews/errors` — Submit model hallucination or bug report.
 
 #### 5. Academic Diagnostics & Summaries
-- `GET /api/admin/stats` — Row counts for all 17 tables.
+- `GET /api/admin/stats` — Row counts for all 19 tables.
 - `GET /api/admin/dsa-summary` — Complete reference guide of all 12 DSA algorithms.
 - `GET /api/admin/dbms-summary` — Complete reference guide of all DBMS concepts.
 

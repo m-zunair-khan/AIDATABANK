@@ -2,7 +2,7 @@
 NEXUS AI — Frontier Model Intelligence & Enterprise Registry
 ============================================================
 Commercial-grade AI intelligence platform and model analytics engine.
-Unified with pure-Python DSA algorithms and backed by a 17-table relational schema.
+Unified with pure-Python DSA algorithms and backed by a 19-table relational schema.
 Design System: Cosmic Obsidian + Neon Aurora (Frosted Glass, Electric Cyan & Violet).
 Data Access: Exclusively through data.py layer.
 """
@@ -12,9 +12,11 @@ import pandas as pd
 import numpy as np
 import altair as alt
 import html
+import base64
 import importlib
 import inspect
 import time
+import re
 
 # Centralized Data Layer & Styling
 import backend.data_layer as data
@@ -28,25 +30,33 @@ from backend.services.requirement_interpreter import (
     VALID_PRIORITIES,
 )
 from frontend.styles import (
-    apply_theme, apply_altair_dark_theme,
+    apply_theme, apply_altair_dark_theme, THEME_MODES, chart_palette,
     format_country, format_context,
     CHART_PALETTE
 )
+from frontend.ui_kit import (
+    provider_logo, logo_img, logo_strip,
+    illustration_img, empty_state_html, USE_CASE_ART,
+    brand_mark, brand_wordmark, BRAND_MARK_PATH, BRAND_MARK_PNG, BRAND_TAGLINE,
+)
 
 # Refresh cached backend modules automatically after Streamlit Cloud hot-deploys
+import backend.services.requirement_interpreter as _ri_mod
 if (
     "required_capabilities" not in inspect.signature(data.get_recommendations).parameters
     or not hasattr(data, "discover_models")
+    or "suggested_model_names" not in inspect.signature(data.discover_models).parameters
     or not hasattr(data, "get_value_rankings")
+    or "suggested_model_names" not in getattr(_ri_mod.InterpretedRequirements, "model_fields", {})
 ):
     import backend.services.backend_service as _bs_mod
-    import backend.services.requirement_interpreter as _ri_mod
     import backend.services as _services_mod
     importlib.reload(_bs_mod)
     importlib.reload(_ri_mod)
     importlib.reload(_services_mod)
     importlib.reload(data)
     importlib.reload(auth)
+    interpret_natural_language = _ri_mod.interpret_natural_language
 
 
 def render_html(html_str: str):
@@ -59,16 +69,56 @@ def render_html(html_str: str):
         st.markdown(cleaned_html, unsafe_allow_html=True)
 
 
+def _md_inline_to_html(text: str) -> str:
+    """Escape text and convert **bold** markers to <strong> for HTML-rendered copy."""
+    safe = html.escape(str(text))
+    parts = safe.split("**")
+    if len(parts) == 1:
+        return safe
+    return "".join(f"<strong>{part}</strong>" if idx % 2 else part for idx, part in enumerate(parts))
+
+
 # --- Page Configuration ---
 st.set_page_config(
     page_title="NEXUS AI — Model Registry",
-    page_icon="◆",
+    page_icon=BRAND_MARK_PNG,
     layout="wide",
-    initial_sidebar_state="collapsed"
+    initial_sidebar_state="auto"
 )
 
-# Apply cohesive Cosmic Neon-Aurora design system
-apply_theme()
+# Apply the design system in the chosen colour mode (System / Light / Dark)
+if st.session_state.get("ui_theme") not in THEME_MODES:
+    st.session_state["ui_theme"] = "System"
+apply_theme(st.session_state["ui_theme"])
+CHART_PALETTE = chart_palette(st.session_state["ui_theme"])
+
+_THEME_ICONS = {"System": ":material/contrast:", "Light": ":material/light_mode:", "Dark": ":material/dark_mode:"}
+
+
+def _on_theme_change(widget_key: str) -> None:
+    val = st.session_state.get(widget_key)
+    if val in THEME_MODES:
+        st.session_state["ui_theme"] = val
+    else:
+        # Segmented controls can be deselected; keep the current mode selected.
+        st.session_state[widget_key] = st.session_state.get("ui_theme", "System")
+
+
+def render_theme_control(location: str) -> None:
+    """System / Light / Dark switch, stored in st.session_state['ui_theme']."""
+    widget_key = f"ui_theme_{location}"
+    if st.session_state.get(widget_key) != st.session_state["ui_theme"]:
+        st.session_state[widget_key] = st.session_state["ui_theme"]
+    st.segmented_control(
+        "Appearance",
+        THEME_MODES,
+        key=widget_key,
+        format_func=lambda m: f"{_THEME_ICONS[m]} {m}",
+        on_change=_on_theme_change,
+        args=(widget_key,),
+        label_visibility="collapsed" if location == "welcome" else "visible",
+        help="System follows your device setting. Light and Dark force a mode.",
+    )
 
 
 def _push_flash(message: str, icon: str = "✅") -> None:
@@ -106,17 +156,17 @@ def _get_live_search_component():
         display: flex;
         align-items: center;
         width: 100%;
-        background: rgba(15, 20, 32, 0.84);
+        background: var(--nx-surface, #ffffff);
         backdrop-filter: blur(10px);
-        border: 1px solid rgba(56, 189, 248, 0.24);
+        border: 1px solid rgba(0, 113, 227, 0.24);
         border-radius: 10px;
         padding: 0 10px 0 12px;
         box-sizing: border-box;
         transition: border-color 0.18s ease, box-shadow 0.18s ease;
     }
     .nexus-live-search-wrap:focus-within {
-        border-color: #38BDF8;
-        box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.30);
+        border-color: var(--nx-accent, #0071e3);
+        box-shadow: 0 0 0 2px rgba(0, 113, 227, 0.30);
     }
     .nexus-live-search-icon {
         font-size: 0.9rem;
@@ -129,28 +179,28 @@ def _get_live_search_component():
         background: transparent;
         border: none;
         outline: none;
-        color: #EDEFE9;
+        color: var(--nx-ink, #1d1d1f);
         font-size: 0.92rem;
         font-family: inherit;
         padding: 9px 4px;
         width: 100%;
     }
     #nexus-live-search-input::placeholder {
-        color: #6B6E66;
+        color: var(--nx-faint, #86868b);
     }
     #nexus-live-search-clear {
         display: none;
         background: transparent;
         border: none;
-        color: #8A8E84;
+        color: var(--nx-faint, #86868b);
         cursor: pointer;
         font-size: 0.85rem;
         padding: 4px 6px;
         border-radius: 4px;
     }
     #nexus-live-search-clear:hover {
-        color: #EDEFE9;
-        background: #242722;
+        color: var(--nx-ink, #1d1d1f);
+        background: var(--nx-line, #e5e5ea);
     }
     """
     js = """
@@ -391,13 +441,13 @@ def render_header(page_key: str, page_title: str, page_desc: str, help_title: st
             auth_badge = '<span class="nexus-badge badge-neutral" style="font-size: 0.68rem; padding: 2px 8px; border-radius: 5px;">Sign In Required</span>'
 
         render_html(f"""
-        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-            <span class="nexus-brand-diamond">◆</span>
-            <span class="nexus-brand-wordmark">NEXUS AI</span>
+        <div class="nx-brandbar" style="margin-bottom: 6px;">
+            {brand_wordmark(26)}
             {auth_badge}
         </div>
         """)
-        st.markdown(f'<div class="nexus-page-title">{page_title}</div><div class="nexus-page-desc">{page_desc}</div>', unsafe_allow_html=True)
+        if page_title or page_desc:
+            st.markdown(f'<div class="nexus-page-title">{page_title}</div><div class="nexus-page-desc">{page_desc}</div>', unsafe_allow_html=True)
     if show_currency:
         with col_curr:
             st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
@@ -407,7 +457,7 @@ def render_header(page_key: str, page_title: str, page_desc: str, help_title: st
                 "Billing Currency",
                 curr_keys,
                 index=curr_idx,
-                help="Select from 166 live currencies (open.er-api.com). Converted across all tables and cost simulations.",
+                help="Select from the available live currencies (open.er-api.com). Converted across all tables and cost simulations.",
                 key=f"curr_sel_{page_key}"
             )
             if selected_curr != st.session_state.currency:
@@ -426,7 +476,7 @@ def render_header(page_key: str, page_title: str, page_desc: str, help_title: st
                 rate_tag = "Live" if c_meta.get("is_live") else "Fallback"
                 st.caption(f"{rate_tag}: 1 USD = {c_meta['rate']:.2f} {c_meta['code']}")
             elif c_meta.get("is_live"):
-                st.caption(f"Live FX: {c_meta.get('live_count', 166)} currencies")
+                st.caption(f"Live FX: {c_meta.get('live_count', len(data.get_available_currencies()))} currencies")
 
     # Dismissible "How to use" guidance card on first visit
     if help_title and not st.session_state.dismissed_help.get(page_key, False):
@@ -470,7 +520,7 @@ def render_stat_cards():
                 <div class="nexus-kpi-val">{val}</div>
                 <div class="nexus-card-tooltip">
                     <div class="nexus-tooltip-hdr">QUICK GUIDE</div>
-                    <div class="nexus-tooltip-title">{label}: <span style="color:#38BDF8;">{val}</span></div>
+                    <div class="nexus-tooltip-title">{label}: <span style="color:var(--nx-accent);">{val}</span></div>
                     <div class="nexus-tooltip-body">{tooltip}</div>
                 </div>
             </div>
@@ -478,24 +528,196 @@ def render_stat_cards():
     st.write("")
 
 
+# ------------------------------------------------------------------------------
+# Provider branding — one shared logo mapping (official Simple Icons assets)
+# ------------------------------------------------------------------------------
+_PROVIDER_ICONS = {
+    "OpenAI": "openai",
+    "Anthropic": "claude-color",
+    "Google": "gemini-color",
+    "Meta": "meta-color",
+    "DeepSeek": "deepseek-color",
+    "Mistral AI": "mistral-color",
+    "Alibaba Qwen": "qwen-color",
+    "xAI": "xai",
+    "Cohere": "cohere-color",
+}
+
+# A few official LobeHub marks are monochrome and use ``fill="currentColor"``.
+# Loaded through an <img>, ``currentColor`` resolves to black, which disappears on
+# our dark theme (especially in the dataframe/canvas renderer). We inline these two
+# paths as white SVGs so OpenAI and xAI stay crisp on every dark surface.
+_MONO_LOGO_PATHS = {
+    "openai": (
+        "M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 "
+        "2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a"
+        ".797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l"
+        "-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 "
+        "2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095"
+        "-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712"
+        ".928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L"
+        "12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686"
+        "-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428"
+        "v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761"
+        "-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428"
+        ".738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021"
+        "-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448"
+        "v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 "
+        "2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713"
+        "-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 "
+        "0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 "
+        "5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 "
+        "3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"
+    ),
+    "xai": (
+        "M6.469 8.776L16.512 23h-4.464L2.005 8.776H6.47zm-.004 7.9l2.233 3.164L6.467 23H2l"
+        "4.465-6.324zM22 2.582V23h-3.659V7.764L22 2.582zM22 1l-9.952 14.095-2.233-3.163L17"
+        ".533 1H22z"
+    ),
+}
+
+
+def _mono_logo_data_uri(slug: str, color: str = "#FFFFFF") -> str:
+    """Return an inline white SVG data URI for a monochrome provider mark."""
+    path = _MONO_LOGO_PATHS.get(slug)
+    if not path:
+        return ""
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" '
+        f'fill="{color}" fill-rule="evenodd"><path d="{path}"/></svg>'
+    )
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+
+
+def _initials(name: str) -> str:
+    """Two-letter monogram for avatars and logo fallbacks."""
+    parts = [p for p in str(name or "").replace("-", " ").split() if p]
+    if not parts:
+        return "AI"
+    if len(parts) == 1:
+        return parts[0][:2].upper()
+    return (parts[0][0] + parts[1][0]).upper()
+
+
+def provider_logo_html(provider_name: str, size: int = 22) -> str:
+    """Return a full-color official provider logo tile with monogram fallback."""
+    return logo_img(str(provider_name or "Unknown"), size=size)
+
+
+def provider_logo_url(provider_name: str) -> str:
+    """Return the shared official logo URL for a provider (empty for unknown labs)."""
+    name = str(provider_name or "")
+    slug = _PROVIDER_ICONS.get(name)
+    if not slug:
+        return ""
+    if slug in _MONO_LOGO_PATHS:
+        return _mono_logo_data_uri(slug)
+    return f"https://unpkg.com/@lobehub/icons-static-svg@latest/icons/{slug}.svg"
+
+
+def _ranking_dataframe(rows: list, drop_cols=("version_id", "Rank_Style")) -> pd.DataFrame:
+    """Build a ranking table dataframe for exports."""
+    df = pd.DataFrame(rows)
+    df = df.drop(columns=[c for c in drop_cols if c in df.columns], errors="ignore")
+    return df
+
+
+def _render_styled_data_table(
+    df: pd.DataFrame,
+    lab_col: str = "Lab",
+    model_col: str = "Model",
+    rank_col: str = "Rank",
+    progress_col: str = "",
+    sym: str = "",
+    max_rows: int = 120,
+) -> None:
+    """Render a sleek HTML table with full-color provider logos, rank pills, and score bars."""
+    if df is None or df.empty:
+        return
+    cols = [c for c in df.columns if c not in ("Logo", "Source", "version_id", "Rank_Style")]
+    # Put Rank, Model, Lab first if present
+    lead = [c for c in (rank_col, model_col, lab_col) if c in cols]
+    cols = lead + [c for c in cols if c not in lead]
+
+    th_html = "".join(
+        f"<th{' class=\"num\"' if any(k in c.lower() for k in ('score', 'price', 'input', 'output', 'cost', 'context', 'rating', 'value', 'relative')) else ''}>{html.escape(str(c))}</th>"
+        for c in cols
+    )
+    rows_html = []
+    for _, row in df.head(max_rows).iterrows():
+        lab_val = str(row.get(lab_col) or "")
+        tds = []
+        for c in cols:
+            val = row.get(c)
+            if c == rank_col:
+                r_txt = str(val or "")
+                cls = "gold" if r_txt in ("#1", "1") else ("silver" if r_txt in ("#2", "2") else ("bronze" if r_txt in ("#3", "3") else "plain"))
+                tds.append(f'<td><span class="nexus-rank-pill {cls}">{html.escape(r_txt)}</span></td>')
+            elif c == model_col:
+                logo = logo_img(lab_val, 22) if lab_val else ""
+                tds.append(
+                    f'<td><div style="display:flex;align-items:center;gap:10px;">{logo}'
+                    f'<span style="font-weight:600;color:var(--nx-ink);">{html.escape(str(val or ""))}</span></div></td>'
+                )
+            elif c == lab_col:
+                tds.append(f'<td style="color:var(--nx-muted);font-weight:500;">{html.escape(str(val or ""))}</td>')
+            elif progress_col and c == progress_col:
+                try:
+                    pct = max(0.0, min(100.0, float(val or 0)))
+                except (TypeError, ValueError):
+                    pct = 0.0
+                tds.append(
+                    f'<td class="num"><div style="display:flex;align-items:center;gap:8px;justify-content:flex-end;">'
+                    f'<div class="nexus-bar-track" style="width:76px;"><div class="nexus-bar-fill" style="width:{pct:.0f}%;"></div></div>'
+                    f'<span style="min-width:34px;font-size:0.82rem;color:var(--nx-muted);">{pct:.0f}%</span></div></td>'
+                )
+            elif c in ("Provenance", "Data Source"):
+                s_val = str(val or "")
+                b_cls = "badge-lime" if "official" in s_val.lower() else "badge-neutral"
+                tds.append(f'<td><span class="nexus-badge {b_cls}">{html.escape(s_val)}</span></td>')
+            elif any(k in c.lower() for k in ("price", "input", "output", "cost")) and isinstance(val, (int, float)):
+                f_txt = "Free" if float(val) <= 0 else (f"{sym}{float(val):,.2f}" if "monthly" in c.lower() else f"{sym}{float(val):.3f}")
+                tds.append(f'<td class="num">{html.escape(f_txt)}</td>')
+            elif "context" in c.lower() or "max output" in c.lower():
+                try:
+                    tds.append(f'<td class="num">{html.escape(format_context(int(val or 0)))}</td>')
+                except (TypeError, ValueError):
+                    tds.append(f'<td class="num">{html.escape(str(val or ""))}</td>')
+            elif c in ("Score", "Benchmark Score", "Value Index", "Rating") and isinstance(val, (int, float)):
+                fmt_v = f"★ {float(val):.2f}" if c == "Rating" else f"{float(val):.1f}"
+                tds.append(f'<td class="num" style="font-weight:600;">{html.escape(fmt_v)}</td>')
+            else:
+                is_num = isinstance(val, (int, float))
+                tds.append(f'<td{" class=\"num\"" if is_num else ""}>{html.escape(str(val if val is not None else "—"))}</td>')
+        rows_html.append(f"<tr>{''.join(tds)}</tr>")
+
+    render_html(
+        f'<div class="nexus-table-container"><table class="nexus-table">'
+        f'<thead><tr>{th_html}</tr></thead>'
+        f'<tbody>{"".join(rows_html)}</tbody></table></div>'
+    )
+
+
 def render_recent_history_sidebar():
-    """Renders account summary, sign out, and recently viewed models in the sidebar."""
+    """Persistent sidebar: signed-in identity, sign out, and recently viewed models."""
     with st.sidebar:
+        st.markdown('<div class="nexus-sidebar-section-label">SIGNED IN</div>', unsafe_allow_html=True)
         if is_logged_in():
             role_txt = "Admin" if is_admin() else "Member"
             st.markdown(
-                f"<div style='font-size: 0.78rem; color: #BAE6FD; font-weight: 600; margin-bottom: 6px;'>"
+                f"<div style='font-size: 0.78rem; color: var(--nx-accent); font-weight: 600; margin-bottom: 6px;'>"
                 f"Signed in as @{st.session_state.auth_user} ({role_txt})</div>",
                 unsafe_allow_html=True,
             )
             if st.button("Sign Out", key="sidebar_signout_btn", use_container_width=True):
                 _clear_auth_session()
                 st.rerun()
-            st.divider()
+        else:
+            st.caption("Sign in to save activity and export data.")
 
         recent_items = data.get_recent_views(st.session_state.session_id)
         if recent_items:
-            st.markdown("<div style='font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #94A3B8; margin-bottom: 8px;'>RECENTLY VIEWED</div>", unsafe_allow_html=True)
+            st.markdown("<div style='font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--nx-faint); margin-bottom: 8px;'>RECENTLY VIEWED</div>", unsafe_allow_html=True)
             seen_vids = set()
             unique_recent = []
             for item in recent_items:
@@ -503,12 +725,20 @@ def render_recent_history_sidebar():
                 if vid and vid not in seen_vids:
                     seen_vids.add(vid)
                     unique_recent.append(item)
-            for idx, item in enumerate(unique_recent):
-                vid = item.get("version_id")
-                vname = item.get("version_name", "Model")
-                if st.button(f"▸ {vname}", key=f"hist_btn_{vid}_{idx}", help=f"Jump to {vname} details", use_container_width=True):
-                    st.session_state.selected_models = vid
-                    st.switch_page(nav_pages["profile"])
+            if unique_recent:
+                with st.expander("Recently viewed", expanded=False):
+                    for idx, item in enumerate(unique_recent[:6]):
+                        vid = item.get("version_id")
+                        vname = item.get("version_name", "Model")
+                        if st.button(
+                            vname,
+                            key=f"hist_btn_{vid}_{idx}",
+                            icon=":material/arrow_forward:",
+                            help=f"Jump to {vname} details",
+                            use_container_width=True,
+                        ):
+                            st.session_state.selected_models = vid
+                            st.switch_page(nav_pages["profile"])
 
 
 # ==============================================================================
@@ -517,13 +747,11 @@ def render_recent_history_sidebar():
 def page_directory():
     render_header(
         "directory",
-        "Browse AI Models",
-        "Explore 209 AI tools in plain English — see prices in your currency, reading size, and features at a glance.",
+        "Explore AI Models",
+        "Browse the full AI model registry in plain English — filter by free tier, budget, or capability, and sort by cost, memory, or rating.",
         help_title="Quick Guide for Beginners",
         help_desc="Click a quick button below (such as Free & Budget or Best Rated) to filter models, or open More Filters to narrow by company and features."
     )
-    render_stat_cards()
-    render_recent_history_sidebar()
 
     provider_options, country_options, _ = data.get_filter_options()
 
@@ -578,7 +806,7 @@ def page_directory():
     if cur_q:
         auto_suggs = data.autocomplete_suggestions(cur_q, limit=5)
         if auto_suggs:
-            st.markdown("<small style='color: #A9B4C7; font-weight: 500;'>Suggestions (click to fill): </small>", unsafe_allow_html=True)
+            st.markdown("<small style='color: var(--nx-muted); font-weight: 500;'>Suggestions (click to fill): </small>", unsafe_allow_html=True)
             sugg_cols = st.columns(min(len(auto_suggs), 5))
             for idx, s in enumerate(auto_suggs[:5]):
                 with sugg_cols[idx]:
@@ -590,8 +818,8 @@ def page_directory():
                         st.rerun()
             st.write("")
 
-    # 5 Clean, Non-Technical Quick Filter Buttons
-    p_cols = st.columns([1.1, 1.35, 1.15, 1.35, 1.25, 2.2])
+    # 5 Clean, Non-Technical Quick Filter Buttons (two balanced rows, no truncation)
+    p_cols = st.columns(3)
     with p_cols[0]:
         all_active = st.session_state.active_preset == "All"
         if st.button("All Models", key="preset_all", use_container_width=True, type="primary" if all_active else "secondary"):
@@ -615,7 +843,9 @@ def page_directory():
             st.session_state.active_filters["sort_by"] = "Rating: High to Low"
             st.session_state.filter_counter += 1
             st.rerun()
-    with p_cols[3]:
+
+    p_cols2 = st.columns(3)
+    with p_cols2[0]:
         ctx_active = st.session_state.active_preset == "Largest context"
         if st.button("Long Documents", key="preset_ctx", use_container_width=True, type="primary" if ctx_active else "secondary"):
             st.session_state.active_preset = "Largest context"
@@ -623,7 +853,7 @@ def page_directory():
             st.session_state.active_filters["min_ctx"] = 128000
             st.session_state.filter_counter += 1
             st.rerun()
-    with p_cols[4]:
+    with p_cols2[1]:
         tool_active = st.session_state.active_preset == "Tool calling"
         if st.button("Smart Tools", key="preset_tool", use_container_width=True, type="primary" if tool_active else "secondary"):
             st.session_state.active_preset = "Tool calling"
@@ -744,7 +974,7 @@ def page_directory():
     # Clean single toolbar row above models list
     rc1, rc_sort, rc_view = st.columns([2.0, 2.2, 2.8])
     with rc1:
-        st.markdown(f"<div style='padding-top: 8px; color: #A9B4C7; font-size: 0.90rem; font-weight: 500;'>Showing <strong style='color: #F8FAFC;'>{len(catalog_models)}</strong> of <strong style='color: #F8FAFC;'>{total_models}</strong> AI models</div>", unsafe_allow_html=True)
+        st.markdown(f"<div style='padding-top: 8px; color: var(--nx-muted); font-size: 0.90rem; font-weight: 500;'>Showing <strong style='color: var(--nx-ink);'>{len(catalog_models)}</strong> of <strong style='color: var(--nx-ink);'>{total_models}</strong> AI models</div>", unsafe_allow_html=True)
     with rc_sort:
         sort_options = [
             "Cost: Low to High",
@@ -800,10 +1030,11 @@ def page_directory():
         cur_q_str = st.session_state.active_filters.get("q", "").strip()
         empty_title = f'No models match "{cur_q_str}"' if cur_q_str else "No models match these filters"
         btn_label = "Clear search" if cur_q_str else "Reset Filters"
+        render_html(empty_state_html("Nothing here yet."))
         render_html(f"""
-        <div style="background: linear-gradient(160deg, rgba(18, 25, 42, 0.84), rgba(12, 16, 28, 0.88)); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 10px; padding: 24px; text-align: center; margin-top: 14px;">
-            <div style="font-size: 1.1rem; font-weight: 600; color: #EDEFE9; margin-bottom: 6px;">{empty_title}</div>
-            <div style="font-size: 0.86rem; color: #A3A89C; margin-bottom: 14px;">Try loosening your budget cap, lowering context requirements, or clearing your search prefix.</div>
+        <div style="background: var(--nx-surface); backdrop-filter: blur(10px); border: 1px solid rgba(0, 113, 227, 0.22); border-radius: 10px; padding: 24px; text-align: center; margin-top: 14px;">
+            <div style="font-size: 1.1rem; font-weight: 600; color: var(--nx-ink); margin-bottom: 6px;">{empty_title}</div>
+            <div style="font-size: 0.86rem; color: var(--nx-muted); margin-bottom: 14px;">Try loosening your budget cap, lowering context requirements, or clearing your search prefix.</div>
         </div>
         """)
         if st.button(btn_label, key=f"empty_reset_btn_{st.session_state.filter_counter}", type="primary"):
@@ -840,7 +1071,7 @@ def page_directory():
                     arrow = " ▼"
                     is_active_col = True
                 th_cls = ' class="num"' if is_num else ""
-                th_color = ' style="color: #38BDF8; font-weight: 700;"' if is_active_col else ""
+                th_color = ' style="color: var(--nx-accent); font-weight: 700;"' if is_active_col else ""
                 return f'<th{th_cls}{th_color}>{title}{arrow}</th>'
 
             th_model_html = _th_hdr("Model", "Model Name: A to Z", "Model Name: Z to A")
@@ -855,22 +1086,24 @@ def page_directory():
             for idx, m in enumerate(catalog_models):
                 in_p = f"{sym}{m['Input / 1M']:.3f}" if m['Input / 1M'] > 0 else "Free"
                 out_p = f"{sym}{m['Output / 1M']:.3f}" if m['Output / 1M'] > 0 else "Free"
-                rate_str = f"★ {m['Rating']:.2f}" if (m.get('Rating') and m['Rating'] > 0) else '<span style="color: #6B6E66;">—</span>'
-                caps_html = "".join([f'<span class="nexus-badge badge-neutral" style="margin-right: 4px;">{c.strip()}</span>' for c in m['Capabilities'].split("·") if c.strip() and c.strip() != "—"]) or '<span style="color: #6B6E66;">General</span>'
-                family_sub = f"<div style='font-size: 0.76rem; color: #6B6E66;'>{m.get('family_name', '')}</div>" if m.get('family_name') else ""
+                rate_str = f"★ {m['Rating']:.2f}" if (m.get('Rating') and m['Rating'] > 0) else '<span style="color: var(--nx-faint);">—</span>'
+                caps_html = "".join([f'<span class="nexus-badge badge-neutral" style="margin-right: 4px;">{c.strip()}</span>' for c in m['Capabilities'].split("·") if c.strip() and c.strip() != "—"]) or '<span style="color: var(--nx-faint);">General</span>'
+                family_sub = f"<div style='font-size: 0.76rem; color: var(--nx-faint);'>{m.get('family_name', '')}</div>" if m.get('family_name') else ""
 
                 table_rows_html += f"""
                 <tr>
-                    <td style="width: 50px; color: #6B6E66; font-family: var(--font-mono); font-size: 0.78rem;">#{idx+1}</td>
+                    <td style="width: 50px; color: var(--nx-faint); font-family: var(--font-mono); font-size: 0.78rem;">#{idx+1}</td>
                     <td>
-                        <div style="font-weight: 600; color: #EDEFE9;">{m['Model']}</div>
+                        <div style="display:flex;align-items:center;gap:10px;">{logo_img(str(m.get('provider_name') or m['Lab']), 18)}<div>
+                        <div style="font-weight: 600; color: var(--nx-ink);">{m['Model']}</div>
                         {family_sub}
+                        </div></div>
                     </td>
                     <td><span class="nexus-badge badge-neutral">{m['Lab']}</span></td>
-                    <td class="num" style="color: #A3A89C;">{format_context(m['Context'])}</td>
-                    <td class="num" style="color: #38BDF8; font-weight: 700;">{in_p}</td>
-                    <td class="num" style="color: #EDEFE9;">{out_p}</td>
-                    <td class="num" style="color: #F5B94A;">{rate_str}</td>
+                    <td class="num" style="color: var(--nx-muted);">{format_context(m['Context'])}</td>
+                    <td class="num" style="color: var(--nx-accent); font-weight: 700;">{in_p}</td>
+                    <td class="num" style="color: var(--nx-ink);">{out_p}</td>
+                    <td class="num" style="color: var(--nx-amber);">{rate_str}</td>
                     <td>{caps_html}</td>
                 </tr>
                 """
@@ -897,6 +1130,8 @@ def page_directory():
             </div>
             """)
 
+            st.caption("Tip: on narrower screens, scroll sideways inside the table to see every column.")
+
             # Quick Action bar directly below SaaS table
             q_col1, q_col2, q_col3 = st.columns([3, 1.3, 1.3])
             with q_col1:
@@ -921,6 +1156,8 @@ def page_directory():
             df_visible["Context"] = df_models["Context"].apply(format_context)
             df_visible["Rating"] = df_models["Rating"].apply(lambda r: f"★ {r:.2f}" if (pd.notnull(r) and r > 0) else "—")
             df_visible["Capabilities"] = df_models["Capabilities"].replace("—", "General")
+            _prov_col = df_models["provider_name"] if "provider_name" in df_models.columns else df_models["Lab"]
+            df_visible.insert(0, "Logo", _prov_col.astype(str).apply(provider_logo))
 
             event = st.dataframe(
                 df_visible,
@@ -930,6 +1167,7 @@ def page_directory():
                 selection_mode="multi-row",
                 height=540,
                 column_config={
+                    "Logo": st.column_config.ImageColumn("", width="small", help="AI company"),
                     "Model": st.column_config.TextColumn("Model", width="medium", help="Foundation model release version name."),
                     "Lab": st.column_config.TextColumn("Lab", width="medium", help="AI research provider and ISO country code."),
                     "Context": st.column_config.TextColumn("Context", width="small", help="Total context window capacity in tokens."),
@@ -949,7 +1187,7 @@ def page_directory():
                 sel_name = str(df_models.iloc[sel_idx]["Model"])
                 b1, b2, b3 = st.columns([3, 1.2, 1.2])
                 with b1:
-                    st.markdown(f"<span style='color: #A3A89C;'>Selected: <strong style='color: #EDEFE9;'>{sel_name}</strong></span>", unsafe_allow_html=True)
+                    st.markdown(f"<span style='color: var(--nx-muted);'>Selected: <strong style='color: var(--nx-ink);'>{sel_name}</strong></span>", unsafe_allow_html=True)
                 with b2:
                     if st.button("Deep Profile →", key="act_deep_prof", type="primary", use_container_width=True):
                         st.session_state.selected_models = sel_vid
@@ -965,7 +1203,7 @@ def page_directory():
                 selected_vids = [int(df_models.iloc[idx]["version_id"]) for idx in selected_indices]
                 b1, b2 = st.columns([4, 1.8])
                 with b1:
-                    st.markdown(f"<span style='color: #38BDF8; font-weight: 600;'>{len(selected_indices)} models selected in catalog</span>", unsafe_allow_html=True)
+                    st.markdown(f"<span style='color: var(--nx-accent); font-weight: 600;'>{len(selected_indices)} models selected in catalog</span>", unsafe_allow_html=True)
                 with b2:
                     if st.button(f"Compare ({len(selected_indices)}) Models →", key="act_multi_cmp", type="primary", use_container_width=True):
                         st.session_state.compare_list = selected_vids[:4]
@@ -975,9 +1213,9 @@ def page_directory():
     # VIEW MODE B: CARDS VIEW
     # --------------------------------------------------------------------------
     else:
-        card_cols = st.columns(3)
+        card_cols = st.columns(2)
         for idx, m in enumerate(catalog_models):
-            col_target = card_cols[idx % 3]
+            col_target = card_cols[idx % 2]
             with col_target:
                 in_p = f"{sym}{m['Input / 1M']:.3f}" if m['Input / 1M'] > 0 else "Free"
                 out_p = f"{sym}{m['Output / 1M']:.3f}" if m['Output / 1M'] > 0 else "Free"
@@ -989,19 +1227,19 @@ def page_directory():
                 render_html(f"""
                 <div class="nexus-model-card">
                     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px;">
-                        <div>
-                            <div style="font-weight: 700; color: #EDEFE9; font-size: 1.0rem; letter-spacing: -0.01em;">{m['Model']}</div>
-                            <div style="font-size: 0.78rem; color: #A3A89C; margin-top: 1px;">{m['Lab']} · <span style="color: #6B6E66;">{family}</span></div>
-                        </div>
+                        <div style="display:flex;align-items:center;gap:12px;">{logo_img(str(m.get('provider_name') or m['Lab']), 26)}<div>
+                            <div style="font-weight: 700; color: var(--nx-ink); font-size: 1.0rem; letter-spacing: -0.01em;">{m['Model']}</div>
+                            <div style="font-size: 0.78rem; color: var(--nx-muted); margin-top: 1px;">{m['Lab']} · <span style="color: var(--nx-faint);">{family}</span></div>
+                        </div></div>
                         <div style="text-align: right;">
-                            <div style="font-family: var(--font-mono); font-weight: 700; color: #38BDF8; font-size: 0.96rem;">{in_p}</div>
-                            <div style="font-size: 0.70rem; color: #6B6E66; font-family: var(--font-mono);">In / 1M ({curr_info['code']})</div>
+                            <div style="font-family: var(--font-mono); font-weight: 700; color: var(--nx-accent); font-size: 0.96rem;">{in_p}</div>
+                            <div style="font-size: 0.70rem; color: var(--nx-faint); font-family: var(--font-mono);">In / 1M ({curr_info['code']})</div>
                         </div>
                     </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: #A3A89C; border-top: 1px solid #1C1F1A; border-bottom: 1px solid #1C1F1A; padding: 6px 0; margin-bottom: 8px;">
-                        <span>Output: <strong style="color: #EDEFE9; font-family: var(--font-mono);">{out_p}</strong></span>
-                        <span>Context: <strong style="color: #EDEFE9; font-family: var(--font-mono);">{format_context(m['Context'])}</strong></span>
-                        <span>Max Out: <strong style="color: #EDEFE9; font-family: var(--font-mono);">{max_out}</strong></span>
+                    <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--nx-muted); border-top: 1px solid var(--nx-line); border-bottom: 1px solid var(--nx-line); padding: 6px 0; margin-bottom: 8px;">
+                        <span>Output: <strong style="color: var(--nx-ink); font-family: var(--font-mono);">{out_p}</strong></span>
+                        <span>Context: <strong style="color: var(--nx-ink); font-family: var(--font-mono);">{format_context(m['Context'])}</strong></span>
+                        <span>Max Out: <strong style="color: var(--nx-ink); font-family: var(--font-mono);">{max_out}</strong></span>
                     </div>
                     <div style="display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 12px;">
                         <span class="nexus-badge badge-neutral">{rate_str}</span>
@@ -1033,6 +1271,65 @@ def page_directory():
 # ==============================================================================
 # WORKSPACE 2: HEAD-TO-HEAD COMPARISON
 # ==============================================================================
+def _md_bold_to_html(text) -> str:
+    """Escape text, then turn **bold** markdown into <strong> (for HTML blocks)."""
+    safe = html.escape(str(text))
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", safe)
+
+
+def _compare_table_html(models_list, sym: str, diff_only: bool = False) -> str:
+    """Clean side-by-side spec table; the best value in each row is highlighted."""
+    def _yn(v):
+        return "Yes" if v else "—"
+
+    def _coding(m):
+        nm = str(m.get("version_name") or "").lower()
+        return "Yes" if (m["supports_tool_use"] or m["supports_reasoning"] or "code" in nm or "coder" in nm) else "General"
+
+    rows = [
+        # label, getter, formatter, best ("min"/"max"/None)
+        ("Est. monthly cost", lambda m: float(m["monthly_cost"]), lambda v: f"{sym}{v:,.2f}", "min"),
+        ("Input / 1M tokens", lambda m: float(m["input_price_conv"]), lambda v: f"{sym}{v:.3f}", "min"),
+        ("Output / 1M tokens", lambda m: float(m["output_price_conv"]), lambda v: f"{sym}{v:.3f}", "min"),
+        ("Reading memory (context)", lambda m: int(m["context_length"] or 0), lambda v: format_context(v), "max"),
+        ("Max reply length", lambda m: int(m["max_output_tokens"] or 0), lambda v: format_context(v), "max"),
+        ("User rating", lambda m: float(m["avg_rating"] or 0), None, "max"),
+        ("Tool calling", lambda m: bool(m["supports_tool_use"]), _yn, None),
+        ("Reasoning", lambda m: bool(m["supports_reasoning"]), _yn, None),
+        ("Vision / images", lambda m: bool(m.get("supports_vision")), lambda v: "Yes" if v else "Text only", None),
+        ("Coding support", _coding, lambda v: v, None),
+    ]
+    head = "".join(
+        f'<th><div class="nx-th-model">{logo_img(str(m["provider_name"]), 22)}<div>{html.escape(str(m["version_name"]))}'
+        f'<div style="font-weight:400;color:var(--nx-muted);font-size:0.8rem;">{html.escape(str(m["provider_name"]))}</div></div></div></th>'
+        for m in models_list
+    )
+    body = ""
+    for label, get, fmt, best in rows:
+        vals = [get(m) for m in models_list]
+        if diff_only and len(set(vals)) == 1:
+            continue
+        best_val = None
+        if best and len(set(vals)) > 1:
+            cand = [v for v in vals if not (label == "User rating" and v <= 0)]
+            if cand:
+                best_val = min(cand) if best == "min" else max(cand)
+        cells = ""
+        for m, v in zip(models_list, vals):
+            if label == "User rating":
+                cnt = int(m.get("review_count") or 0)
+                txt = f"★ {v:.2f} <span style='color:var(--nx-faint);'>({cnt})</span>" if v > 0 else "No reviews yet"
+            else:
+                txt = html.escape(str(fmt(v)))
+            cls = ' class="nx-best"' if (best_val is not None and v == best_val) else ""
+            cells += f"<td{cls}>{txt}</td>"
+        body += f"<tr><th scope='row'>{label}</th>{cells}</tr>"
+    return (
+        '<div class="nx-ctable-wrap"><table class="nx-ctable"><thead><tr><th></th>'
+        f"{head}</tr></thead><tbody>{body}</tbody></table></div>"
+    )
+
+
 def page_compare():
     render_header(
         "compare",
@@ -1041,7 +1338,6 @@ def page_compare():
         help_title="How Comparison Works",
         help_desc="Choose 2 to 4 models below and enter your estimated monthly usage (1M tokens ≈ 750,000 words) to see which model wins on price and quality."
     )
-    render_recent_history_sidebar()
 
     all_models = data.get_model_selection_list()
     model_opts = {f"{m['version_name']} ({m['provider_name']})": m['version_id'] for m in all_models}
@@ -1063,9 +1359,11 @@ def page_compare():
         return
 
     st.session_state.compare_list = [model_opts[k] for k in sel_models_keys]
+    hero_slot = st.container()
 
     # Token Cost Simulator Inputs (Stable Keys)
-    st.markdown("#### Production Cost Estimator")
+    st.markdown("#### Estimate your monthly cost")
+    st.caption("Production cost estimator — 1M tokens ≈ 750,000 words.")
     cc1, cc2, cc3 = st.columns([2, 2, 3])
     with cc1:
         est_input_m = st.number_input("Monthly Input Tokens (Millions):", min_value=0.1, max_value=1000.0, value=10.0, step=1.0, key="cmp_input_tokens")
@@ -1091,47 +1389,73 @@ def page_compare():
 
     with cc3:
         spend_items = "".join([
-            f"<div style='display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 3px;'><span style='color: #A3A89C;'>{m['version_name']}:</span><strong style='color: #EDEFE9; font-family: var(--font-mono);'>{sym}{m['monthly_cost']:,.2f}/mo</strong></div>"
+            f"<div style='display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 3px;'><span style='color: var(--nx-muted);'>{m['version_name']}:</span><strong style='color: var(--nx-ink); font-family: var(--font-mono);'>{sym}{m['monthly_cost']:,.2f}/mo</strong></div>"
             for m in cmp_res["models_data"]
         ])
         render_html(f"""
-        <div style="background: linear-gradient(160deg, rgba(18, 25, 42, 0.84), rgba(12, 16, 28, 0.88)); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.24); border-radius: 10px; padding: 12px 16px;">
+        <div style="background: var(--nx-surface); backdrop-filter: blur(10px); border: 1px solid rgba(0, 113, 227, 0.24); border-radius: 10px; padding: 12px 16px;">
             {spend_items}
-            <div style="border-top: 1px solid #242722; padding-top: 5px; margin-top: 5px; font-size: 0.80rem; color: #38BDF8;">
+            <div style="border-top: 1px solid var(--nx-line); padding-top: 5px; margin-top: 5px; font-size: 0.80rem; color: var(--nx-accent);">
                 Cost Champion: <strong>{winners['cheapest']}</strong> ({sym}{winners['cheapest_cost']:,.2f}/mo)
             </div>
         </div>
         """)
 
+    # Apple-style "A vs B" hero with provider logos (names every selected model)
+    with hero_slot:
+        _vs_parts = []
+        for _i, _m in enumerate(cmp_res["models_data"]):
+            if _i:
+                _vs_parts.append('<div class="nx-vs-sep">vs</div>')
+            _vs_parts.append(
+                f'<div class="nx-vs-model">{logo_img(str(_m["provider_name"]), 44)}'
+                f'<div class="nx-vs-name">{html.escape(str(_m["version_name"]))}</div>'
+                f'<div class="nx-vs-prov">{html.escape(str(_m["provider_name"]))}</div></div>'
+            )
+        render_html(f'<div class="nx-vs-hero">{"".join(_vs_parts)}</div>')
+
     # Winner Strip (Cheapest, Largest Context, Best Rated)
     w1, w2, w3 = st.columns(3)
+    _prov_by_name = {str(m["version_name"]): str(m["provider_name"]) for m in cmp_res["models_data"]}
     with w1:
+        _p1 = _prov_by_name.get(str(winners["cheapest"]), "")
         render_html(f"""
-        <div class="nexus-winner-item">
-            <div class="nexus-winner-label">Cheapest Model</div>
-            <div class="nexus-winner-name">{winners['cheapest']}</div>
-            <div class="nexus-winner-sub">{sym}{winners['cheapest_cost']:,.2f} / month</div>
+        <div class="nexus-winner-item" style="display:flex;align-items:center;gap:12px;">
+            {logo_img(_p1, 26) if _p1 else ""}
+            <div>
+                <div class="nexus-winner-label">Cheapest Model</div>
+                <div class="nexus-winner-name">{html.escape(str(winners['cheapest']))}</div>
+                <div class="nexus-winner-sub">{sym}{winners['cheapest_cost']:,.2f} / month</div>
+            </div>
         </div>
         """)
     with w2:
+        _p2 = _prov_by_name.get(str(winners["largest_ctx"]), "")
         render_html(f"""
-        <div class="nexus-winner-item">
-            <div class="nexus-winner-label">Largest Context</div>
-            <div class="nexus-winner-name">{winners['largest_ctx']}</div>
-            <div class="nexus-winner-sub">{format_context(winners['largest_ctx_val'])} tokens buffer</div>
+        <div class="nexus-winner-item" style="display:flex;align-items:center;gap:12px;">
+            {logo_img(_p2, 26) if _p2 else ""}
+            <div>
+                <div class="nexus-winner-label">Largest Context</div>
+                <div class="nexus-winner-name">{html.escape(str(winners['largest_ctx']))}</div>
+                <div class="nexus-winner-sub">{format_context(winners['largest_ctx_val'])} tokens buffer</div>
+            </div>
         </div>
         """)
     with w3:
+        _p3 = _prov_by_name.get(str(winners["best_rated"]), "")
         best_rated_sub = (
             f"★ {winners['best_rated_val']:.2f} / 5.00"
             if float(winners.get('best_rated_val') or 0) > 0
             else "No verified user reviews yet"
         )
         render_html(f"""
-        <div class="nexus-winner-item">
-            <div class="nexus-winner-label">Best Rated</div>
-            <div class="nexus-winner-name">{html.escape(str(winners['best_rated']))}</div>
-            <div class="nexus-winner-sub">{best_rated_sub}</div>
+        <div class="nexus-winner-item" style="display:flex;align-items:center;gap:12px;">
+            {logo_img(_p3, 26) if _p3 else ""}
+            <div>
+                <div class="nexus-winner-label">Best Rated</div>
+                <div class="nexus-winner-name">{html.escape(str(winners['best_rated']))}</div>
+                <div class="nexus-winner-sub">{best_rated_sub}</div>
+            </div>
         </div>
         """)
     st.write("")
@@ -1139,28 +1463,31 @@ def page_compare():
     # Plain-English "Which Model Should You Choose?" guidance
     guidance_list = cmp_res.get("choice_guidance") or []
     if guidance_list:
+        _seen_g = []
+        for g in guidance_list:
+            if str(g) not in _seen_g:
+                _seen_g.append(str(g))
         bullets_html = "".join(
-            f"<li style='margin-bottom:5px;color:#CBD5E1;font-size:0.88rem;'>{html.escape(str(g))}</li>"
-            for g in guidance_list
+            f"<li style='margin-bottom:8px;color:var(--nx-ink-2);font-size:0.98rem;'>{_md_bold_to_html(g)}</li>"
+            for g in _seen_g
         )
         render_html(f"""
-        <div class="nexus-onboard-hero" style="padding: 14px 18px; margin-bottom: 16px;">
-            <div class="nexus-hero-eyebrow" style="margin-bottom: 6px;">WHICH MODEL SHOULD YOU CHOOSE?</div>
+        <div class="nexus-verdict-box" style="margin-top: 8px;">
+            <div class="nexus-verdict-title" style="margin-bottom: 10px;">Which model should you choose?</div>
             <ul style="margin: 0; padding-left: 18px;">{bullets_html}</ul>
         </div>
         """)
 
-    # Section header with "Show only differences" toggle
+    # Side-by-side comparison table (main answer)
     t_c1, t_c2 = st.columns([4, 1.5])
     with t_c1:
-        st.markdown("#### Specification & Capability Cards")
+        st.markdown("#### Side-by-side")
     with t_c2:
-        diff_only = st.toggle("Show only differences", value=False, key="cmp_diff_toggle", help="Hide rows where all compared models have identical values.")
+        diff_only = st.toggle("Differences only", value=False, key="cmp_diff_toggle", help="Hide rows where all compared models have identical values.")
 
     # Column-per-model Cards Layout (2 to 4 models)
     models_list = cmp_res["models_data"]
     n_models = len(models_list)
-    card_cols = st.columns(n_models)
 
     # Compute bests for highlighting (cyan/mint badge for best, no red for worst)
     min_in_cost = min(m["input_price_conv"] for m in models_list)
@@ -1179,116 +1506,8 @@ def page_compare():
     all_same_max_out = len({m["max_output_tokens"] for m in models_list}) == 1
     all_same_rate = len({m["avg_rating"] for m in models_list}) == 1
 
-    for idx, m in enumerate(models_list):
-        with card_cols[idx]:
-            in_best = '<span class="nexus-best-badge">Best</span>' if (m["input_price_conv"] == min_in_cost and not all_same_in) else ""
-            out_best = '<span class="nexus-best-badge">Best</span>' if (m["output_price_conv"] == min_out_cost and not all_same_out) else ""
-            monthly_best = '<span class="nexus-best-badge">Best</span>' if (m["monthly_cost"] == min_monthly and len(models_list) > 1) else ""
-            ctx_best = '<span class="nexus-best-badge">Best</span>' if (m["context_length"] == max_context_len and not all_same_ctx) else ""
-            max_out_best = '<span class="nexus-best-badge">Best</span>' if (m["max_output_tokens"] == max_out_tokens and not all_same_max_out) else ""
-            rate_best = '<span class="nexus-best-badge">Best</span>' if (m["avg_rating"] == max_user_rating and not all_same_rate and m["avg_rating"] > 0) else ""
-
-            tools_val = "✓ Supported" if m["supports_tool_use"] else "✕ No"
-            cot_val = "✓ Supported" if m["supports_reasoning"] else "✕ No"
-            vision_val = "✓ Supported" if m.get("supports_vision") else "✕ Text Only"
-
-            pricing_rows = ""
-            if not (diff_only and all_same_in):
-                pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Cost for every 1M tokens (~750,000 words) you send to the AI.">Input / 1M:</span><span class="nexus-compare-val">{sym}{m["input_price_conv"]:.3f}{in_best}</span></div>'
-            if not (diff_only and all_same_out):
-                pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Cost for every 1M tokens (~750,000 words) the AI writes back.">Output / 1M:</span><span class="nexus-compare-val">{sym}{m["output_price_conv"]:.3f}{out_best}</span></div>'
-            pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Estimated monthly bill based on the volume sliders above.">Est. Spend:</span><span class="nexus-compare-val" style="color: #38BDF8;">{sym}{m["monthly_cost"]:,.2f}/mo{monthly_best}</span></div>'
-
-            context_rows = ""
-            if not (diff_only and all_same_ctx):
-                context_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Context Window: maximum text the AI can read in one conversation.">Reading Memory:</span><span class="nexus-compare-val">{format_context(m["context_length"])}{ctx_best}</span></div>'
-            if not (diff_only and all_same_max_out):
-                context_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Maximum length of a single AI reply in tokens.">Max Reply Length:</span><span class="nexus-compare-val">{format_context(m["max_output_tokens"])}{max_out_best}</span></div>'
-
-            cap_rows = ""
-            if not (diff_only and all_same_rate):
-                rev_cnt = int(m.get("review_count") or 0)
-                rating_str = f"★ {m['avg_rating']:.2f} ({rev_cnt})" if m['avg_rating'] > 0 else "No reviews yet"
-                cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Verified community user rating out of 5 stars.">Rating:</span><span class="nexus-compare-val">{rating_str}{rate_best}</span></div>'
-            if not (diff_only and all_same_tools):
-                cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Can connect to external APIs, search tools, or code runners.">Tool Calling:</span><span class="nexus-compare-val">{tools_val}</span></div>'
-            if not (diff_only and all_same_cot):
-                cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Built for step-by-step logical, math, and complex problem solving.">Reasoning:</span><span class="nexus-compare-val">{cot_val}</span></div>'
-            if not (diff_only and all_same_vision):
-                cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Can read and analyze uploaded images, screenshots, or charts.">Vision / Multimodal:</span><span class="nexus-compare-val">{vision_val}</span></div>'
-            coding_val = "✓ Supported" if (m["supports_tool_use"] or m["supports_reasoning"] or "code" in str(m.get("version_name") or "").lower() or "coder" in str(m.get("version_name") or "").lower()) else "General"
-            cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Suitability for programming, debugging, and code generation.">Coding Support:</span><span class="nexus-compare-val">{coding_val}</span></div>'
-
-            lims = m.get("limitations") or []
-            lim_block = (
-                f'<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.16);font-size:0.76rem;color:#FBBF24;">'
-                f'<strong>Limitations:</strong> {html.escape("; ".join(str(x) for x in lims[:2]))}</div>'
-            ) if lims else ""
-
-            render_html(f"""
-            <div class="nexus-compare-card">
-                <div class="nexus-compare-header">
-                    <div class="nexus-compare-title">{html.escape(str(m['version_name']))}</div>
-                    <div class="nexus-compare-meta">{html.escape(str(m['provider_name']))} · ISO {html.escape(str(m['headquarters_country']))} · {html.escape(str(m.get('input_modalities') or 'text')).upper()}</div>
-                </div>
-                <div class="nexus-compare-section-title">Pricing & Spend</div>
-                {pricing_rows}
-                <div class="nexus-compare-section-title">Memory & Output</div>
-                {context_rows}
-                <div class="nexus-compare-section-title">Quality & Architecture</div>
-                {cap_rows}
-                {lim_block}
-            </div>
-            """)
-            if st.button("Deep Profile →", key=f"cmp_prof_btn_{m['version_id']}_{idx}", use_container_width=True):
-                st.session_state.selected_models = m["version_id"]
-                st.switch_page(nav_pages["profile"])
-
-    # Horizontal Grouped Bar Chart for Benchmarks using CHART_PALETTE
-    st.markdown("#### Benchmark Suite Comparison")
-    if cmp_res["benchmark_chart_rows"]:
-        df_bench = pd.DataFrame(cmp_res["benchmark_chart_rows"])
-        m_names = [m["version_name"] for m in cmp_res["models_data"]]
-        color_scale = alt.Scale(domain=m_names, range=CHART_PALETTE[:len(m_names)])
-        bench_tooltips = [
-            alt.Tooltip('Benchmark:N', title='Benchmark'),
-            alt.Tooltip('Model:N', title='Model'),
-            alt.Tooltip('Display_Score:N', title='Score'),
-            alt.Tooltip('Score_Pct:Q', title='Normalized %', format='.1f'),
-        ]
-        if 'Provenance' in df_bench.columns:
-            bench_tooltips.append(alt.Tooltip('Provenance:N', title='Data Source'))
-
-        h_chart = alt.Chart(df_bench).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3).encode(
-            y=alt.Y('Benchmark:N', title=None, sort='-x', axis=alt.Axis(labelColor='#CCCFC7', labelFontSize=12)),
-            x=alt.X('Score_Pct:Q', title='Score (% of Benchmark Suite Max)', scale=alt.Scale(domain=[0, 100])),
-            yOffset='Model:N',
-            color=alt.Color('Model:N', scale=color_scale, legend=alt.Legend(title=None, orient='top')),
-            tooltip=bench_tooltips,
-        ).properties(height=360)
-        st.altair_chart(apply_altair_dark_theme(h_chart), use_container_width=True)
-        st.caption("Only benchmarks with registered scores for each model are plotted above (untested models are omitted rather than shown as 0%).")
-        _render_export_bar(df_bench, "nexus_comparison_benchmarks", "cmp_bench_export", label="Export Benchmark Comparison")
-    else:
-        st.info("No shared benchmark evaluations found yet for the selected models.")
-
-    _cmp_spec_rows = [
-        {
-            "Model": m["version_name"],
-            "Provider": m["provider_name"],
-            "Country": m["headquarters_country"],
-            f"Input / 1M ({sym})": m["input_price_conv"],
-            f"Output / 1M ({sym})": m["output_price_conv"],
-            f"Est Monthly Cost ({sym})": round(m["monthly_cost"], 2),
-            "Context Window": m["context_length"],
-            "Max Output": m["max_output_tokens"],
-            "Rating": m["avg_rating"],
-            "Tool Calling": bool(m["supports_tool_use"]),
-            "Reasoning": bool(m["supports_reasoning"]),
-        }
-        for m in models_list
-    ]
-    _render_export_bar(_cmp_spec_rows, "nexus_model_comparison_specs", "cmp_specs_export", label="Export Model Specification Comparison")
+    render_html(_compare_table_html(models_list, sym, diff_only))
+    st.caption("Best value in each row is highlighted in blue. Lower is better for price; higher is better for memory, reply length and rating.")
 
     # Executive Decision Verdict & Strategic Conclusion
     m1_data = cmp_res["models_data"][0]
@@ -1301,36 +1520,175 @@ def page_compare():
     c2 = m2_data["monthly_cost"]
     diff = abs(c1 - c2)
     pct_save = (diff / max(c1, c2, 1e-6)) * 100.0
+    _same_rated = str(intel_winner_name) == str(cheapest_name)
     intel_line = (
-        f"choose <strong>{html.escape(str(intel_winner_name))}</strong> for highest verified user satisfaction ({winners['best_rated_val']:.2f}/5)."
+        (f"it also has the highest verified user rating ({winners['best_rated_val']:.2f}/5)." if _same_rated else
+         f"choose <strong>{html.escape(str(intel_winner_name))}</strong> for highest verified user satisfaction ({winners['best_rated_val']:.2f}/5).")
         if float(winners.get("best_rated_val") or 0) > 0
-        else "check the Benchmark Suite Comparison above — none of these compared models have verified user reviews yet."
+        else "check the Benchmark chart tab below — none of these compared models have verified user reviews yet."
     )
+
+    if str(ctx_winner_name) == str(cheapest_name):
+        ctx_line = (f"It also has the largest reading memory of this group ({format_context(winners['largest_ctx_val'])} tokens), "
+                    "so it covers long-context codebases too.")
+    else:
+        ctx_line = (f"If your workload involves long-context codebases (over 100k tokens), multi-step reasoning, or autonomous tool execution, prioritize "
+                    f"<strong>{html.escape(str(ctx_winner_name))}</strong> with its {format_context(winners['largest_ctx_val'])} token context buffer.")
+    if len(cmp_res["models_data"]) > 2:
+        # Savings vs the most expensive of all selected models (not just the first two)
+        _costs = [float(_m["monthly_cost"]) for _m in cmp_res["models_data"]]
+        diff = max(_costs) - min(_costs)
+        pct_save = (diff / max(max(_costs), 1e-6)) * 100.0
+
+    if diff < 0.005:
+        cost_line = (f"All selected models cost about the same (<span style=\"color: var(--nx-accent); font-weight: 700;\">{sym}{float(winners['cheapest_cost']):,.2f}/mo</span>) "
+                     f"at your projected monthly volume of {est_input_m:,.1f}M input / {est_output_m:,.1f}M output tokens, so choose on memory, rating and benchmarks.")
+    else:
+        cost_line = (f"Deploying <strong>{html.escape(str(cheapest_name))}</strong> yields an estimated monthly saving (vs the priciest option) of "
+                     f"<span style=\"color: var(--nx-accent); font-weight: 700;\">{sym}{diff:,.2f}</span> ({pct_save:.1f}% spend reduction) "
+                     f"at your projected monthly volume of {est_input_m:,.1f}M input / {est_output_m:,.1f}M output tokens.")
 
     verdict_html = f"""
     <div class="nexus-verdict-box">
         <div class="nexus-verdict-header">
             <span class="nexus-verdict-tag">Executive Decision Verdict</span>
-            <span class="nexus-verdict-title">{html.escape(str(cheapest_name))} vs {html.escape(str(m2_data['version_name'] if cheapest_name == m1_data['version_name'] else m1_data['version_name']))}</span>
+            <span class="nexus-verdict-title">{" vs ".join(html.escape(str(_m["version_name"])) for _m in cmp_res["models_data"])}</span>
         </div>
         <div class="nexus-verdict-body">
             <p style="margin-bottom: 8px;">
-                <strong>Cost & Throughput Analysis:</strong> Deploying <strong>{html.escape(str(cheapest_name))}</strong> yields an estimated monthly saving of 
-                <span style="color: #38BDF8; font-weight: 700; font-family: var(--font-mono);">{sym}{diff:,.2f}</span> ({pct_save:.1f}% spend reduction) 
-                at your projected monthly volume of {est_input_m:,.1f}M input / {est_output_m:,.1f}M output tokens.
+                <strong>Cost & Throughput Analysis:</strong> {cost_line}
             </p>
             <p style="margin-bottom: 8px;">
                 <strong>Architectural Recommendation:</strong> For latency-sensitive user-facing agents, conversational interfaces, and batch extraction, 
-                <strong>{html.escape(str(cheapest_name))}</strong> provides optimal return on investment. If your workload involves long-context codebases (over 100k tokens), multi-step reasoning, or autonomous tool execution, prioritize 
-                <strong>{html.escape(str(ctx_winner_name))}</strong> with its {format_context(winners['largest_ctx_val'])} token context buffer.
+                <strong>{html.escape(str(cheapest_name))}</strong> provides optimal return on investment. {ctx_line}
             </p>
-            <p style="margin-bottom: 0; color: #A3A89C; font-size: 0.82rem;">
+            <p style="margin-bottom: 0; color: var(--nx-muted); font-size: 0.82rem;">
                 <strong>Summary Conclusion:</strong> Choose <strong>{html.escape(str(cheapest_name))}</strong> for cost leadership; {intel_line}
             </p>
         </div>
     </div>
     """
     render_html(verdict_html)
+
+    # Secondary detail, one click away
+    st.markdown("<div class='nx-spacer'></div>", unsafe_allow_html=True)
+    tab_specs, tab_bench, tab_export = st.tabs(["Detailed spec cards", "Benchmark chart", "Export data"])
+    with tab_specs:
+        card_cols = st.columns(n_models)
+        for idx, m in enumerate(models_list):
+            with card_cols[idx]:
+                in_best = '<span class="nexus-best-badge">Best</span>' if (m["input_price_conv"] == min_in_cost and not all_same_in) else ""
+                out_best = '<span class="nexus-best-badge">Best</span>' if (m["output_price_conv"] == min_out_cost and not all_same_out) else ""
+                monthly_best = '<span class="nexus-best-badge">Best</span>' if (m["monthly_cost"] == min_monthly and len(models_list) > 1) else ""
+                ctx_best = '<span class="nexus-best-badge">Best</span>' if (m["context_length"] == max_context_len and not all_same_ctx) else ""
+                max_out_best = '<span class="nexus-best-badge">Best</span>' if (m["max_output_tokens"] == max_out_tokens and not all_same_max_out) else ""
+                rate_best = '<span class="nexus-best-badge">Best</span>' if (m["avg_rating"] == max_user_rating and not all_same_rate and m["avg_rating"] > 0) else ""
+
+                tools_val = "✓ Supported" if m["supports_tool_use"] else "✕ No"
+                cot_val = "✓ Supported" if m["supports_reasoning"] else "✕ No"
+                vision_val = "✓ Supported" if m.get("supports_vision") else "✕ Text Only"
+
+                pricing_rows = ""
+                if not (diff_only and all_same_in):
+                    pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Cost for every 1M tokens (~750,000 words) you send to the AI.">Input / 1M:</span><span class="nexus-compare-val">{sym}{m["input_price_conv"]:.3f}{in_best}</span></div>'
+                if not (diff_only and all_same_out):
+                    pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Cost for every 1M tokens (~750,000 words) the AI writes back.">Output / 1M:</span><span class="nexus-compare-val">{sym}{m["output_price_conv"]:.3f}{out_best}</span></div>'
+                pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Estimated monthly bill based on the volume sliders above.">Est. Spend:</span><span class="nexus-compare-val" style="color: var(--nx-accent);">{sym}{m["monthly_cost"]:,.2f}/mo{monthly_best}</span></div>'
+
+                context_rows = ""
+                if not (diff_only and all_same_ctx):
+                    context_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Context Window: maximum text the AI can read in one conversation.">Reading Memory:</span><span class="nexus-compare-val">{format_context(m["context_length"])}{ctx_best}</span></div>'
+                if not (diff_only and all_same_max_out):
+                    context_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Maximum length of a single AI reply in tokens.">Max Reply Length:</span><span class="nexus-compare-val">{format_context(m["max_output_tokens"])}{max_out_best}</span></div>'
+
+                cap_rows = ""
+                if not (diff_only and all_same_rate):
+                    rev_cnt = int(m.get("review_count") or 0)
+                    rating_str = f"★ {m['avg_rating']:.2f} ({rev_cnt})" if m['avg_rating'] > 0 else "No reviews yet"
+                    cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Verified community user rating out of 5 stars.">Rating:</span><span class="nexus-compare-val">{rating_str}{rate_best}</span></div>'
+                if not (diff_only and all_same_tools):
+                    cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Can connect to external APIs, search tools, or code runners.">Tool Calling:</span><span class="nexus-compare-val">{tools_val}</span></div>'
+                if not (diff_only and all_same_cot):
+                    cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Built for step-by-step logical, math, and complex problem solving.">Reasoning:</span><span class="nexus-compare-val">{cot_val}</span></div>'
+                if not (diff_only and all_same_vision):
+                    cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Can read and analyze uploaded images, screenshots, or charts.">Vision / Multimodal:</span><span class="nexus-compare-val">{vision_val}</span></div>'
+                coding_val = "✓ Supported" if (m["supports_tool_use"] or m["supports_reasoning"] or "code" in str(m.get("version_name") or "").lower() or "coder" in str(m.get("version_name") or "").lower()) else "General"
+                cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Suitability for programming, debugging, and code generation.">Coding Support:</span><span class="nexus-compare-val">{coding_val}</span></div>'
+
+                lims = m.get("limitations") or []
+                lim_block = (
+                    f'<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,0.08);font-size:0.76rem;color:var(--nx-amber);">'
+                    f'<strong>Limitations:</strong> {html.escape("; ".join(str(x) for x in lims[:2]))}</div>'
+                ) if lims else ""
+
+                render_html(f"""
+                <div class="nexus-compare-card">
+                    <div class="nexus-compare-header">
+                        <div style="display:flex;align-items:center;gap:10px;">{logo_img(str(m['provider_name']), 24)}<div class="nexus-compare-title">{html.escape(str(m['version_name']))}</div></div>
+                        <div class="nexus-compare-meta">{html.escape(str(m['provider_name']))} · ISO {html.escape(str(m['headquarters_country']))} · {html.escape(str(m.get('input_modalities') or 'text')).upper()}</div>
+                    </div>
+                    <div class="nexus-compare-section-title">Pricing & Spend</div>
+                    {pricing_rows}
+                    <div class="nexus-compare-section-title">Memory & Output</div>
+                    {context_rows}
+                    <div class="nexus-compare-section-title">Quality & Architecture</div>
+                    {cap_rows}
+                    {lim_block}
+                </div>
+                """)
+                if st.button("Deep Profile →", key=f"cmp_prof_btn_{m['version_id']}_{idx}", use_container_width=True):
+                    st.session_state.selected_models = m["version_id"]
+                    st.switch_page(nav_pages["profile"])
+
+
+    with tab_bench:
+        # Horizontal Grouped Bar Chart for Benchmarks using CHART_PALETTE
+        if cmp_res["benchmark_chart_rows"]:
+            df_bench = pd.DataFrame(cmp_res["benchmark_chart_rows"])
+            m_names = [m["version_name"] for m in cmp_res["models_data"]]
+            color_scale = alt.Scale(domain=m_names, range=CHART_PALETTE[:len(m_names)])
+            bench_tooltips = [
+                alt.Tooltip('Benchmark:N', title='Benchmark'),
+                alt.Tooltip('Model:N', title='Model'),
+                alt.Tooltip('Display_Score:N', title='Score'),
+                alt.Tooltip('Score_Pct:Q', title='Normalized %', format='.1f'),
+            ]
+            if 'Provenance' in df_bench.columns:
+                bench_tooltips.append(alt.Tooltip('Provenance:N', title='Data Source'))
+
+            h_chart = alt.Chart(df_bench).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3).encode(
+                y=alt.Y('Benchmark:N', title=None, sort='-x', axis=alt.Axis(labelFontSize=12)),
+                x=alt.X('Score_Pct:Q', title='Score (% of Benchmark Suite Max)', scale=alt.Scale(domain=[0, 100])),
+                yOffset='Model:N',
+                color=alt.Color('Model:N', scale=color_scale, legend=alt.Legend(title=None, orient='top')),
+                tooltip=bench_tooltips,
+            ).properties(height=360)
+            st.altair_chart(apply_altair_dark_theme(h_chart), use_container_width=True)
+            st.caption("Only benchmarks with registered scores for each model are plotted above (untested models are omitted rather than shown as 0%).")
+            _render_export_bar(df_bench, "nexus_comparison_benchmarks", "cmp_bench_export", label="Export Benchmark Comparison")
+        else:
+            st.info("No shared benchmark evaluations found yet for the selected models.")
+
+
+    with tab_export:
+        _cmp_spec_rows = [
+            {
+                "Model": m["version_name"],
+                "Provider": m["provider_name"],
+                "Country": m["headquarters_country"],
+                f"Input / 1M ({sym})": m["input_price_conv"],
+                f"Output / 1M ({sym})": m["output_price_conv"],
+                f"Est Monthly Cost ({sym})": round(m["monthly_cost"], 2),
+                "Context Window": m["context_length"],
+                "Max Output": m["max_output_tokens"],
+                "Rating": m["avg_rating"],
+                "Tool Calling": bool(m["supports_tool_use"]),
+                "Reasoning": bool(m["supports_reasoning"]),
+            }
+            for m in models_list
+        ]
+        _render_export_bar(_cmp_spec_rows, "nexus_model_comparison_specs", "cmp_specs_export", label="Export Model Specification Comparison")
+
 
 
 # ==============================================================================
@@ -1390,13 +1748,12 @@ def page_leaderboard():
         help_title="Rankings Guide",
         help_desc="Pick a single benchmark category, filter by lab, price, or capability, or inspect Value Rankings with transparent formulas and assumptions."
     )
-    render_recent_history_sidebar()
 
     b_suites = data.get_benchmark_suites()
     bench_dict = {b["name"]: b for b in b_suites}
 
     tab_score, tab_value, tab_cost, tab_context, tab_rating, tab_all = st.tabs([
-        "Benchmark Rankings", "Value Rankings", "Cost Efficiency", "Context Scaling", "Developer Ratings", "All Benchmarks Matrix"
+        "Benchmarks", "Value", "Cost", "Context", "Ratings", "Full Matrix"
     ])
 
     sym = curr_info["symbol"]
@@ -1452,20 +1809,20 @@ def page_leaderboard():
         <div class="nexus-suite-banner">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
                 <div>
-                    <div style="font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: #38BDF8; font-weight: 700;">{html.escape(str(suite_meta['domain']))}</div>
-                    <div style="font-size: 1.15rem; font-weight: 700; color: #EDEFE9; margin-top: 2px;">{html.escape(str(sel_suite))}</div>
+                    <div style="font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--nx-accent); font-weight: 700;">{html.escape(str(suite_meta['domain']))}</div>
+                    <div style="font-size: 1.15rem; font-weight: 700; color: var(--nx-ink); margin-top: 2px;">{html.escape(str(sel_suite))}</div>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                    <span class="nexus-badge badge-neutral">Metric: <strong style="color: #EDEFE9;">{html.escape(str(suite_meta['metric']))}</strong></span>
-                    <span class="nexus-badge badge-neutral">Scale: <strong style="color: #EDEFE9;">{html.escape(str(suite_meta['scale']))}</strong></span>
+                    <span class="nexus-badge badge-neutral">Metric: <strong style="color: var(--nx-ink);">{html.escape(str(suite_meta['metric']))}</strong></span>
+                    <span class="nexus-badge badge-neutral">Scale: <strong style="color: var(--nx-ink);">{html.escape(str(suite_meta['scale']))}</strong></span>
                 </div>
             </div>
-            <div style="font-size: 0.85rem; color: #CCCFC7; line-height: 1.5; margin-top: 10px;">
+            <div style="font-size: 0.85rem; color: var(--nx-ink-2); line-height: 1.5; margin-top: 10px;">
                 {html.escape(str(suite_meta['description']))}
             </div>
-            <div style="font-size: 0.80rem; color: #A3A89C; margin-top: 8px; border-top: 1px solid #1C1F1A; padding-top: 6px;">
-                <span style="color: #38BDF8; font-weight: 600;">Why it matters:</span> {html.escape(str(suite_meta['why_it_matters']))}
-                · <span style="color: #94A3B8;">Suite Reference: {html.escape(str(src_url))}</span>
+            <div style="font-size: 0.80rem; color: var(--nx-muted); margin-top: 8px; border-top: 1px solid var(--nx-line); padding-top: 6px;">
+                <span style="color: var(--nx-accent); font-weight: 600;">Why it matters:</span> {html.escape(str(suite_meta['why_it_matters']))}
+                · <span style="color: var(--nx-faint);">Suite Reference: {html.escape(str(src_url))}</span>
             </div>
         </div>
         """)
@@ -1484,25 +1841,19 @@ def page_leaderboard():
         )
         if board_rows:
             df_board = pd.DataFrame(board_rows).drop(columns=["version_id", "Rank_Style"], errors='ignore')
-            st.dataframe(
-                df_board,
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Rank": st.column_config.TextColumn("Rank", width="small"),
-                    "Model": st.column_config.TextColumn("Model", width="medium"),
-                    "Lab": st.column_config.TextColumn("Lab", width="medium"),
-                    "Score": st.column_config.NumberColumn("Score", format="%.1f"),
-                    "Relative Score": st.column_config.ProgressColumn("Relative Score (Top=100%)", min_value=0, max_value=100, format="%.0f%%"),
-                    "Price": st.column_config.NumberColumn(f"Input ({sym}/1M)", format=f"{sym}%.3f"),
-                    "Evaluation Date": st.column_config.TextColumn("Evaluated", width="small"),
-                    "Provenance": st.column_config.TextColumn("Data Source", width="small"),
-                    "Source": None,
-                }
+            _podium = "".join(
+                f'<div class="nexus-winner-item" style="display:flex;align-items:center;gap:14px;">{logo_img(str(r.get("Lab") or ""), 30)}'
+                f'<div><div class="nexus-winner-label">{html.escape(str(r.get("Rank") or ""))} · {html.escape(str(r.get("Lab") or ""))}</div>'
+                f'<div class="nexus-winner-name">{html.escape(str(r.get("Model") or ""))}</div>'
+                f'<div class="nexus-winner-sub">Score {float(r.get("Score") or 0):.1f}</div></div></div>'
+                for r in board_rows[:3]
             )
+            render_html(f'<div class="nexus-winner-strip" style="margin-bottom:16px;">{_podium}</div>')
+            _render_styled_data_table(df_board, progress_col="Relative Score", sym=sym)
             st.caption("Models marked 'Official' come from live verified leaderboard feeds; 'Seeded Sample' entries are baseline reference evaluations.")
             _render_export_bar(df_board, f"nexus_leaderboard_{sel_suite}", "lead_score_export")
         else:
+            render_html(empty_state_html("Nothing here yet."))
             st.info("No models matched these filters on this benchmark suite.")
 
     with tab_value:
@@ -1545,18 +1896,8 @@ def page_leaderboard():
         )
         val_rows = val_res.get("rows") or []
         if val_rows:
-            df_val = pd.DataFrame(val_rows).drop(columns=["version_id"], errors="ignore")
-            st.dataframe(
-                df_val,
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Score": st.column_config.NumberColumn("Suite Score", format="%.1f"),
-                    "Value Index": st.column_config.NumberColumn("Value Index", format="%.1f"),
-                    f"Input ({sym}/1M)": st.column_config.NumberColumn(f"Input ({sym}/1M)", format=f"{sym}%.3f"),
-                    f"Est. Monthly Cost ({sym})": st.column_config.NumberColumn(f"Est. Monthly ({sym})", format=f"{sym}%.2f"),
-                },
-            )
+            df_val = _ranking_dataframe(val_rows, drop_cols=("version_id",))
+            _render_styled_data_table(df_val, sym=sym)
             _render_export_bar(df_val, f"nexus_value_rankings_{v_suite_name}", "lead_value_export")
         else:
             st.info("No benchmarked models matched the selected value filters.")
@@ -1565,60 +1906,24 @@ def page_leaderboard():
         st.markdown("#### Lowest Token Ingestion Cost")
         cost_ranks = data.get_leaderboard(metric="cost", currency=st.session_state.currency)
         if cost_ranks:
-            df_cost = pd.DataFrame(cost_ranks).drop(columns=["version_id", "Rank_Style"], errors='ignore')
-            st.dataframe(
-                df_cost,
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Rank": st.column_config.TextColumn("Rank", width="small"),
-                    "Model": st.column_config.TextColumn("Model", width="medium"),
-                    "Lab": st.column_config.TextColumn("Lab", width="medium"),
-                    "Input / 1M": st.column_config.NumberColumn(f"Input / 1M ({sym})", format=f"{sym}%.3f"),
-                    "Output / 1M": st.column_config.NumberColumn(f"Output / 1M ({sym})", format=f"{sym}%.3f"),
-                    "Context": st.column_config.NumberColumn("Context Window", format="%d"),
-                }
-            )
+            df_cost = _ranking_dataframe(cost_ranks)
+            _render_styled_data_table(df_cost, sym=sym)
             _render_export_bar(df_cost, "nexus_leaderboard_cost_efficiency", "lead_cost_export")
 
     with tab_context:
         st.markdown("#### Frontier Context Window Capacity")
         ctx_ranks = data.get_leaderboard(metric="context", currency=st.session_state.currency)
         if ctx_ranks:
-            df_ctx = pd.DataFrame(ctx_ranks).drop(columns=["version_id", "Rank_Style"], errors='ignore')
-            st.dataframe(
-                df_ctx,
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Rank": st.column_config.TextColumn("Rank", width="small"),
-                    "Model": st.column_config.TextColumn("Model", width="medium"),
-                    "Lab": st.column_config.TextColumn("Lab", width="medium"),
-                    "Context Window": st.column_config.NumberColumn("Context Window", format="%d"),
-                    "Max Output": st.column_config.NumberColumn("Max Output", format="%d"),
-                    "Input / 1M": st.column_config.NumberColumn(f"Input / 1M ({sym})", format=f"{sym}%.3f"),
-                }
-            )
+            df_ctx = _ranking_dataframe(ctx_ranks)
+            _render_styled_data_table(df_ctx, sym=sym)
             _render_export_bar(df_ctx, "nexus_leaderboard_context_scaling", "lead_ctx_export")
 
     with tab_rating:
         st.markdown("#### Highest Developer Satisfaction")
         rate_ranks = data.get_leaderboard(metric="rating", currency=st.session_state.currency)
         if rate_ranks:
-            df_rate = pd.DataFrame(rate_ranks).drop(columns=["version_id", "Rank_Style"], errors='ignore')
-            st.dataframe(
-                df_rate,
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Rank": st.column_config.TextColumn("Rank", width="small"),
-                    "Model": st.column_config.TextColumn("Model", width="medium"),
-                    "Lab": st.column_config.TextColumn("Lab", width="medium"),
-                    "Rating": st.column_config.NumberColumn("Rating", format="%.2f"),
-                    "Input / 1M": st.column_config.NumberColumn(f"Input / 1M ({sym})", format=f"{sym}%.3f"),
-                    "Context": st.column_config.NumberColumn("Context Window", format="%d"),
-                }
-            )
+            df_rate = _ranking_dataframe(rate_ranks)
+            _render_styled_data_table(df_rate, sym=sym)
             _render_export_bar(df_rate, "nexus_leaderboard_developer_ratings", "lead_rate_export")
 
     with tab_all:
@@ -1630,10 +1935,10 @@ def page_leaderboard():
             for idx, (b_name, b_info) in enumerate(BENCHMARK_DETAILS.items()):
                 with b_cols[idx % 2]:
                     render_html(f"""
-                    <div style="background: linear-gradient(160deg, rgba(18, 25, 42, 0.84), rgba(12, 16, 28, 0.88)); backdrop-filter: blur(10px); border: 1px solid rgba(56, 189, 248, 0.20); border-radius: 8px; padding: 12px 14px; margin-bottom: 10px;">
-                        <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: #38BDF8; font-weight: 700;">{b_info['domain']}</div>
-                        <div style="font-size: 0.95rem; font-weight: 700; color: #EDEFE9; margin-top: 1px;">{b_name}</div>
-                        <div style="font-size: 0.80rem; color: #CCCFC7; margin-top: 6px; line-height: 1.4;">{b_info['description']}</div>
+                    <div style="background: var(--nx-surface); backdrop-filter: blur(10px); border: 1px solid rgba(0, 113, 227, 0.20); border-radius: 8px; padding: 12px 14px; margin-bottom: 10px;">
+                        <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--nx-accent); font-weight: 700;">{b_info['domain']}</div>
+                        <div style="font-size: 0.95rem; font-weight: 700; color: var(--nx-ink); margin-top: 1px;">{b_name}</div>
+                        <div style="font-size: 0.80rem; color: var(--nx-ink-2); margin-top: 6px; line-height: 1.4;">{b_info['description']}</div>
                         <div style="display: flex; gap: 6px; margin-top: 8px;">
                             <span class="nexus-badge badge-neutral" style="font-size: 0.70rem;">Metric: {b_info['metric']}</span>
                             <span class="nexus-badge badge-neutral" style="font-size: 0.70rem;">Scale: {b_info['scale']}</span>
@@ -1704,7 +2009,7 @@ def page_leaderboard():
 
             matrix_body = ""
             for idx, r in enumerate(matrix_rows):
-                medal = ["🥇","🥈","🥉"][idx] if idx < 3 else f"<span style='color:#6B6E66;font-family:var(--font-mono);font-size:0.78rem;'>#{idx+1}</span>"
+                medal = ["🥇","🥈","🥉"][idx] if idx < 3 else f"<span style='color:var(--nx-faint);font-family:var(--font-mono);font-size:0.78rem;'>#{idx+1}</span>"
                 avg_sc = r.get("Average Score", 0) or 0
                 avg_disp = f"{avg_sc:.1f}" if avg_sc > 0 else "—"
                 in_p = r.get("Input / 1M", 0) or 0
@@ -1719,24 +2024,24 @@ def page_leaderboard():
                     disp = _fmt_score(raw_val)
                     pct = _score_pct(raw_val)
                     if disp == "—":
-                        suite_tds += f'<td class="num" style="color:#3D4139;font-family:var(--font-mono);font-size:0.78rem;">—</td>'
+                        suite_tds += f'<td class="num" style="color:var(--nx-line-2);font-family:var(--font-mono);font-size:0.78rem;">—</td>'
                     else:
                         # heat fill: lime at high score
                         heat = max(0, min(1, pct / 100.0))
                         r_col = int(200 * (1 - heat) + 54 * heat)
                         g_col = int(241 * heat + 95 * (1 - heat))
                         b_col = int(105 * heat + 55 * (1 - heat))
-                        txt_col = "#0B0C0A" if heat > 0.6 else "#CCCFC7"
+                        txt_col = "var(--nx-ink)" if heat > 0.6 else "var(--nx-ink-2)"
                         suite_tds += f'<td class="num" style="font-family:var(--font-mono);font-size:0.80rem;background:rgba({r_col},{g_col},{b_col},0.18);color:{txt_col};">{disp}</td>'
 
                 matrix_body += f"""
                 <tr data-vid="{vid}">
                     <td style="width:38px;">{medal}</td>
-                    <td style="font-weight:600;color:#EDEFE9;font-size:0.86rem;">{r.get('Model','')}</td>
+                    <td style="font-weight:600;color:var(--nx-ink);font-size:0.86rem;">{r.get('Model','')}</td>
                     <td><span class="nexus-badge badge-neutral" style="font-size:0.72rem;">{r.get('Lab','')}</span></td>
-                    <td class="num" style="font-weight:700;color:#38BDF8;font-family:var(--font-mono);font-size:0.84rem;">{avg_disp}</td>
-                    <td class="num" style="color:#A3A89C;font-family:var(--font-mono);font-size:0.80rem;">{in_disp}</td>
-                    <td class="num" style="color:#F5B94A;font-size:0.80rem;">{rtg_disp}</td>
+                    <td class="num" style="font-weight:700;color:var(--nx-accent);font-family:var(--font-mono);font-size:0.84rem;">{avg_disp}</td>
+                    <td class="num" style="color:var(--nx-muted);font-family:var(--font-mono);font-size:0.80rem;">{in_disp}</td>
+                    <td class="num" style="color:var(--nx-amber);font-size:0.80rem;">{rtg_disp}</td>
                     {suite_tds}
                 </tr>"""
 
@@ -1762,6 +2067,7 @@ def page_leaderboard():
                         st.switch_page(nav_pages["profile"])
             _render_export_bar(df_mat.drop(columns=["version_id"], errors="ignore"), "nexus_all_benchmarks_matrix", "lead_matrix_export")
         else:
+            render_html(empty_state_html("Nothing here yet."))
             st.info("No models match the selected benchmark filters.")
 
 
@@ -1785,7 +2091,6 @@ def page_profile():
         help_title="Model Details Guide",
         help_desc="Pick any AI model from the dropdown to check what it excels at, how its price changed over time, and what users say about it."
     )
-    render_recent_history_sidebar()
 
     m_sel_col1, m_sel_col2 = st.columns([4, 1.8])
     with m_sel_col1:
@@ -1823,11 +2128,14 @@ def page_profile():
 
     # Header Row
     render_html(f"""
-    <div style="background: linear-gradient(135deg, rgba(56, 189, 248, 0.10) 0%, rgba(167, 139, 250, 0.08) 45%, rgba(14, 19, 32, 0.88) 100%); backdrop-filter: blur(12px); border: 1px solid rgba(56, 189, 248, 0.28); border-left: 4px solid #38BDF8; border-radius: 10px; padding: 18px 22px; margin-bottom: 20px; box-shadow: 0 8px 26px rgba(0,0,0,0.45);">
+    <div style="background: linear-gradient(135deg, rgba(0, 113, 227, 0.10) 0%, rgba(0, 113, 227, 0.04) 45%, var(--nx-surface) 100%); backdrop-filter: blur(12px); border: 1px solid rgba(0, 113, 227, 0.28); border-left: 4px solid var(--nx-accent); border-radius: 10px; padding: 18px 22px; margin-bottom: 20px; box-shadow: 0 8px 26px rgba(0,0,0,0.45);">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
-            <div>
-                <div style="font-size: 1.35rem; font-weight: 700; color: #EDEFE9; letter-spacing: -0.02em;">{html.escape(str(model_data.get('version_name', '')))}</div>
-                <div style="font-size: 0.85rem; color: #A3A89C; margin-top: 2px;">{html.escape(str(model_data.get('provider_name', '')))} ({html.escape(str(model_country))}) · Family: {html.escape(str(model_data.get('family_name', '')))} · Released: {str(model_data.get('release_date', ''))[:10]}</div>
+            <div style="display: flex; align-items: center; gap: 14px;">
+                {logo_img(str(model_data.get('provider_name', '')), 40)}
+                <div>
+                    <div style="font-size: 1.35rem; font-weight: 700; color: var(--nx-ink); letter-spacing: -0.02em;">{html.escape(str(model_data.get('version_name', '')))}</div>
+                    <div style="font-size: 0.85rem; color: var(--nx-muted); margin-top: 2px;">{html.escape(str(model_data.get('provider_name', '')))} ({html.escape(str(model_country))}) · Family: {html.escape(str(model_data.get('family_name', '')))} · Released: {str(model_data.get('release_date', ''))[:10]}</div>
+                </div>
             </div>
             <div style="display: flex; gap: 6px; flex-wrap: wrap;">
                 <span class="nexus-badge badge-neutral nexus-tip" data-tooltip="Price per 1M tokens (~750,000 words) sent into the AI.">{m_in_price} / 1M Input</span>
@@ -1836,7 +2144,7 @@ def page_profile():
                 <span class="nexus-badge badge-neutral nexus-tip" data-tooltip="Supported input types such as text, image, or audio.">{html.escape(str(model_data.get('input_modalities', 'Text')).upper())}</span>
             </div>
         </div>
-        <p style="color: #CCCFC7; margin-top: 10px; font-size: 0.88rem; line-height: 1.5; margin-bottom: 0;">{html.escape(str(model_data.get('description', '')))}</p>
+        <p style="color: var(--nx-ink-2); margin-top: 10px; font-size: 0.88rem; line-height: 1.5; margin-bottom: 0;">{html.escape(str(model_data.get('description', '')))}</p>
     </div>
     """)
 
@@ -1899,25 +2207,30 @@ def page_profile():
             """)
 
         st.write("")
-        # C. Practical Cost Examples (real pricing * standard token volume assumptions)
+        # C. Practical Cost Examples (clean 4-column layout with Short vs Long toggle)
         st.markdown("#### C. Practical Monthly Cost Examples")
-        ex_1k_cost = (1000 * 500 / 1_000_000.0) * in_p + (1000 * 200 / 1_000_000.0) * out_p
-        ex_10k_cost = (10000 * 500 / 1_000_000.0) * in_p + (10000 * 200 / 1_000_000.0) * out_p
-        ex_10k_long_cost = (10000 * 2000 / 1_000_000.0) * in_p + (10000 * 500 / 1_000_000.0) * out_p
-        ex_per_req = (500 / 1_000_000.0) * in_p + (200 / 1_000_000.0) * out_p
+        ex_mode = st.radio(
+            "Message Length Example:",
+            ["Short Messages (500 in / 200 out)", "Long Documents (2,000 in / 500 out)"],
+            horizontal=True,
+            key=f"prof_cost_ex_mode_{target_vid}",
+            help="Switch between typical chat messages and longer document/code prompts.",
+        )
+        ex_in_t, ex_out_t = (500, 200) if "Short" in ex_mode else (2000, 500)
+        ex_1k_cost = (1000 * ex_in_t / 1_000_000.0) * in_p + (1000 * ex_out_t / 1_000_000.0) * out_p
+        ex_10k_cost = (10000 * ex_in_t / 1_000_000.0) * in_p + (10000 * ex_out_t / 1_000_000.0) * out_p
+        ex_per_req = (ex_in_t / 1_000_000.0) * in_p + (ex_out_t / 1_000_000.0) * out_p
 
-        pc1, pc2, pc3, pc4, pc5 = st.columns([1.2, 1.2, 1.3, 1.1, 1.2])
-        pc1.metric("1,000 req/mo (Short)", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_1k_cost:,.2f}", help="Assumes 500 input + 200 output tokens per request (~0.5M in / 0.2M out).")
-        pc2.metric("10,000 req/mo (Short)", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_10k_cost:,.2f}", help="Assumes 500 input + 200 output tokens per request (~5.0M in / 2.0M out).")
-        pc3.metric("10,000 req/mo (Long)", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_10k_long_cost:,.2f}", help="Assumes longer prompts: 2,000 input + 500 output tokens/request (~20M in / 5M out).")
-        pc4.metric("Cost / Request", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_per_req:.5f}", help="Estimated API token cost for 1 message of 500 input + 200 output tokens.")
-        with pc5:
+        pc1, pc2, pc3, pc4 = st.columns([1.3, 1.3, 1.2, 1.2])
+        pc1.metric("1,000 Requests / Month", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_1k_cost:,.2f}", help=f"Assumes {ex_in_t:,} input + {ex_out_t:,} output tokens per request.")
+        pc2.metric("10,000 Requests / Month", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_10k_cost:,.2f}", help=f"Assumes {ex_in_t:,} input + {ex_out_t:,} output tokens per request.")
+        pc3.metric("Cost / Request", "Free" if in_p == 0 and out_p == 0 else f"{sym}{ex_per_req:.5f}", help="Estimated API token cost for 1 message at this length.")
+        with pc4:
             st.markdown("<div style='height: 18px;'></div>", unsafe_allow_html=True)
             if st.button("Cost Calculator →", key=f"prof_calc_btn_{target_vid}", help="Customize daily requests and token lengths in the full Cost Calculator.", use_container_width=True):
                 st.switch_page(nav_pages["calculator"])
         st.caption(
-            f"Short scenario = 500 input + 200 output tokens/request; Long scenario = 2,000 input + 500 output tokens/request, using live prices "
-            f"({m_in_price} in / {m_out_price} out per 1M). Actual invoices depend on prompt length, caching, and provider tiers."
+            f"Using live prices ({m_in_price} in / {m_out_price} out per 1M). Actual invoices depend on prompt length, caching, and provider tiers."
         )
 
         if caps:
@@ -1925,8 +2238,8 @@ def page_profile():
             cap_cards = "".join([
                 f"""<div class="nexus-spec-card">
                     <div class="nexus-spec-card-label">{html.escape(str(c['name']))}</div>
-                    <div class="nexus-spec-card-val" style="color: #38BDF8;">{html.escape(str(c['proficiency']).title())}</div>
-                    <div style="font-size: 0.78rem; color: #A3A89C; margin-top: 4px;">{html.escape(str(c.get('description', 'Verified in production workloads.')))}</div>
+                    <div class="nexus-spec-card-val" style="color: var(--nx-accent);">{html.escape(str(c['proficiency']).title())}</div>
+                    <div style="font-size: 0.78rem; color: var(--nx-muted); margin-top: 4px;">{html.escape(str(c.get('description', 'Verified in production workloads.')))}</div>
                 </div>"""
                 for c in caps
             ])
@@ -1991,7 +2304,7 @@ print(response.json())"""
                     .encode(
                         x=alt.X("Date:N", sort=None, title="Effective Date"),
                         y=alt.Y("Price:Q", title=f"Price per 1M Tokens ({curr_info['code']} {sym})"),
-                        color=alt.Color("Type:N", scale=alt.Scale(domain=["Input / 1M", "Output / 1M"], range=["#22D3EE", "#A78BFA"]), legend=alt.Legend(title=None, orient="top")),
+                        color=alt.Color("Type:N", scale=alt.Scale(domain=["Input / 1M", "Output / 1M"], range=["#0071e3", "#5e5ce6"]), legend=alt.Legend(title=None, orient="top")),
                         tooltip=["Date", "Type", "Price"],
                     )
                     .properties(height=230)
@@ -2010,11 +2323,11 @@ print(response.json())"""
                 ph_rows_html += f"""
                 <tr>
                     <td>{status_badge}</td>
-                    <td style="color: #A3A89C; font-family: var(--font-mono);">{eff_date}</td>
-                    <td class="num" style="color: #38BDF8; font-weight: 600;">{sym}{in_p:.4f}</td>
+                    <td style="color: var(--nx-muted); font-family: var(--font-mono);">{eff_date}</td>
+                    <td class="num" style="color: var(--nx-accent); font-weight: 600;">{sym}{in_p:.4f}</td>
                     <td class="num">{sym}{out_p:.4f}</td>
-                    <td class="num" style="color: #A3A89C; font-family: var(--font-mono);">{in_chg}</td>
-                    <td class="num" style="color: #A3A89C; font-family: var(--font-mono);">{out_chg}</td>
+                    <td class="num" style="color: var(--nx-muted); font-family: var(--font-mono);">{in_chg}</td>
+                    <td class="num" style="color: var(--nx-muted); font-family: var(--font-mono);">{out_chg}</td>
                 </tr>
                 """
             render_html(f"""
@@ -2059,9 +2372,9 @@ print(response.json())"""
 
             # Horizontal bar chart of this model's scores (one bar per suite, shared chart theme)
             b_chart = alt.Chart(df_br).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3).encode(
-                y=alt.Y('suite_name:N', sort='-x', title=None, axis=alt.Axis(labelColor='#CCCFC7', labelFontSize=12)),
+                y=alt.Y('suite_name:N', sort='-x', title=None, axis=alt.Axis(labelFontSize=12)),
                 x=alt.X('pct_score:Q', title='Score (% of Suite Max)', scale=alt.Scale(domain=[0, 100])),
-                color=alt.value('#38BDF8'),
+                color=alt.value('#0071e3'),
                 tooltip=[
                     alt.Tooltip('suite_name:N', title='Benchmark Suite'),
                     alt.Tooltip('display_score:N', title='Score'),
@@ -2083,7 +2396,7 @@ print(response.json())"""
                         {'<span class="nexus-badge badge-lime" style="font-size: 0.65rem; padding: 1px 6px;">Official</span>' if b.get('is_official') else '<span class="nexus-badge badge-neutral" style="font-size: 0.65rem; padding: 1px 6px;">Seeded Sample</span>'}
                     </div>
                     <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px;">
-                        <span class="nexus-spec-card-val" style="color: #38BDF8;">{b['display_score']}</span>
+                        <span class="nexus-spec-card-val" style="color: var(--nx-accent);">{b['display_score']}</span>
                         <span class="nexus-badge badge-neutral" style="font-family: var(--font-mono); font-size: 0.76rem;">{b['rank_str']}</span>
                     </div>
                 </div>"""
@@ -2109,10 +2422,10 @@ print(response.json())"""
                 f"""<div class="nexus-spec-card">
                     <div class="nexus-spec-card-label">{w.get('task_name', 'Task')}</div>
                     <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px;">
-                        <span class="nexus-spec-card-val" style="color: #38BDF8;">{float(w.get('suitability_score') or 0):.2f} / 1.00 ({int(float(w.get('suitability_score') or 0) * 100)}%)</span>
+                        <span class="nexus-spec-card-val" style="color: var(--nx-accent);">{float(w.get('suitability_score') or 0):.2f} / 1.00 ({int(float(w.get('suitability_score') or 0) * 100)}%)</span>
                         <span class="nexus-badge badge-neutral">{w.get('cost_efficiency_tier', 'Standard').title()}</span>
                     </div>
-                    <div style="font-size: 0.78rem; color: #A3A89C; margin-top: 6px;">{w.get('notes', 'Verified for enterprise workloads.')}</div>
+                    <div style="font-size: 0.78rem; color: var(--nx-muted); margin-top: 6px;">{w.get('notes', 'Verified for enterprise workloads.')}</div>
                 </div>"""
                 for w in workloads
             ])
@@ -2131,11 +2444,11 @@ print(response.json())"""
                 stars_str = "★" * score + "☆" * (5 - score)
                 rev_rows_html += f"""
                 <tr>
-                    <td style="color: #38BDF8; font-weight: 700; width: 110px;">{stars_str}</td>
-                    <td style="font-weight: 600; color: #EDEFE9; width: 200px;">{rev.get('title', '')}</td>
-                    <td style="width: 150px; color: #A3A89C; font-size: 0.82rem;">{rev.get('reviewer_name', '')}</td>
-                    <td style="color: #CCCFC7; line-height: 1.4;">{rev.get('review_text', '')}</td>
-                    <td class="num" style="width: 110px; font-size: 0.78rem; color: #A3A89C;">{str(rev.get('created_at', ''))[:10]}</td>
+                    <td style="color: var(--nx-accent); font-weight: 700; width: 110px;">{stars_str}</td>
+                    <td style="font-weight: 600; color: var(--nx-ink); width: 200px;">{rev.get('title', '')}</td>
+                    <td style="width: 150px; color: var(--nx-muted); font-size: 0.82rem;">{rev.get('reviewer_name', '')}</td>
+                    <td style="color: var(--nx-ink-2); line-height: 1.4;">{rev.get('review_text', '')}</td>
+                    <td class="num" style="width: 110px; font-size: 0.78rem; color: var(--nx-muted);">{str(rev.get('created_at', ''))[:10]}</td>
                 </tr>
                 """
             render_html(f"""
@@ -2205,9 +2518,9 @@ print(response.json())"""
                 <tr>
                     <td style="width: 100px;">{sev_badge}</td>
                     <td style="width: 140px;"><span class="nexus-badge badge-neutral">{mode}</span></td>
-                    <td style="color: #CCCFC7; line-height: 1.4;">{desc_str}</td>
-                    <td style="width: 140px; color: #A3A89C; font-size: 0.82rem;">{inc.get('reporter_name', 'Auditor')}</td>
-                    <td class="num" style="width: 160px; font-size: 0.78rem; color: #A3A89C;">{time_str}</td>
+                    <td style="color: var(--nx-ink-2); line-height: 1.4;">{desc_str}</td>
+                    <td style="width: 140px; color: var(--nx-muted); font-size: 0.82rem;">{inc.get('reporter_name', 'Auditor')}</td>
+                    <td class="num" style="width: 160px; font-size: 0.78rem; color: var(--nx-muted);">{time_str}</td>
                 </tr>
                 """
 
@@ -2216,11 +2529,9 @@ print(response.json())"""
                 <table class="nexus-table">
                     <thead>
                         <tr>
-                            <th style="width: 100px;">Severity</th>
-                            <th style="width: 140px;">Failure Mode</th>
+                            <th style="width: 92px;">Severity</th>
+                            <th style="width: 130px;">Failure Mode</th>
                             <th>Description</th>
-                            <th style="width: 140px;">Reporter</th>
-                            <th class="num" style="width: 160px;">Logged At</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -2275,6 +2586,7 @@ _EXAMPLE_DISCOVERY_PROMPTS = [
     ("Long PDF Research", "I need an AI that can read long research PDFs and summarize academic papers accurately"),
     ("Business Automation + Tools", "We need a reliable model with tool calling and reasoning for workflow automation around $30/month"),
     ("Free Writing Assistant", "I want a free AI for writing emails, blog posts, and creative content"),
+    ("Vision & Chart Analysis", "I need an AI with vision capabilities to read screenshots, charts, and diagrams accurately"),
 ]
 
 _PRIORITY_LABELS = {
@@ -2301,6 +2613,7 @@ def _render_discovery_result_cards(
 ) -> None:
     """Render beginner-friendly AI recommendation cards with honest cost, strengths, and specs."""
     if not matches:
+        render_html(empty_state_html("Nothing matched — yet."))
         st.warning(
             "No models matched all of your criteria. Try raising the monthly budget slightly, "
             "lowering the minimum reading memory, or removing extra feature filters."
@@ -2328,14 +2641,17 @@ def _render_discovery_result_cards(
         if m.get("Is Free"):
             cost_disp = "Free"
             cost_suffix = ""
+        elif m.get("Has Free Tier") and monthly_budget == 0:
+            cost_disp = "Free Tier"
+            cost_suffix = f' <span style="font-size: 0.72rem; color: #94A3B8; font-family: var(--font-sans); font-weight: normal;">({sym}{est_monthly:,.2f}/mo after limit)</span>'
         else:
             cost_disp = f"{sym}{est_monthly:,.2f}"
-            cost_suffix = ' <span style="font-size: 0.72rem; color: #94A3B8; font-family: var(--font-sans); font-weight: normal;">/ mo est.</span>'
+            cost_suffix = ' <span style="font-size: 0.72rem; color: var(--nx-faint); font-family: var(--font-sans); font-weight: normal;">/ mo est.</span>'
 
         budget_badge = ""
         if monthly_budget is not None:
             if m.get("fits_budget", True):
-                budget_badge = '<span class="nexus-badge badge-neutral nexus-tip" data-tooltip="Estimated monthly cost stays within your chosen budget cap." style="color:#2DD4BF;border-color:rgba(45,212,191,0.35);">Within Budget</span>'
+                budget_badge = '<span class="nexus-badge badge-neutral nexus-tip" data-tooltip="Estimated monthly cost stays within your chosen budget cap." style="color:var(--nx-green);border-color:rgba(26,127,55,0.25);">Within Budget</span>'
             else:
                 budget_badge = '<span class="nexus-badge badge-low nexus-tip" data-tooltip="Estimated monthly cost exceeds your chosen budget cap at current usage.">Over Budget</span>'
 
@@ -2354,7 +2670,7 @@ def _render_discovery_result_cards(
         caps_list = m.get("Capabilities") or ["General Text"]
         cap_pills = "".join(
             f'<span class="nexus-badge badge-neutral" style="font-size: 0.72rem;">{html.escape(str(c))}</span>'
-            for c in caps_list
+            for c in caps_list[:3]
         )
         match_reason = html.escape(
             str(m.get("Match Reason") or f"{suit_pct}% suitability match for your selected task.")
@@ -2363,12 +2679,12 @@ def _render_discovery_result_cards(
         limitations = m.get("limitations") or []
 
         adv_html = (
-            "<div style='font-size:0.80rem;color:#CBD5E1;margin-top:6px;'><strong style='color:#2DD4BF;'>Strengths:</strong> "
+            "<div style='font-size:0.80rem;color:var(--nx-ink-2);margin-top:6px;'><strong style='color:var(--nx-green);'>Strengths:</strong> "
             + " · ".join(html.escape(str(a)) for a in advantages[:3])
             + "</div>"
         ) if advantages else ""
         lim_html = (
-            "<div style='font-size:0.80rem;color:#FBBF24;margin-top:4px;'><strong>Note:</strong> "
+            "<div style='font-size:0.80rem;color:var(--nx-amber);margin-top:4px;'><strong>Note:</strong> "
             + " · ".join(html.escape(str(l)) for l in limitations[:2])
             + "</div>"
         ) if limitations else ""
@@ -2377,27 +2693,26 @@ def _render_discovery_result_cards(
         <div class="nexus-match-card {best_cls}">
             <div class="nexus-match-header">
                 <div>
-                    <div class="nexus-match-title">{html.escape(str(m['Model']))} {badge_html} {budget_badge}</div>
-                    <div style="font-size: 0.84rem; color: #A9B4C7; margin-top: 3px;">
+                    <div class="nexus-match-title" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">{logo_img(str(m['Provider']), 24)}<span>{html.escape(str(m['Model']))}</span> {badge_html} {budget_badge}</div>
+                    <div style="font-size: 0.84rem; color: var(--nx-muted); margin-top: 3px;">
                         {html.escape(str(m['Provider']))} · <span class="nexus-term" data-tooltip="Context Window: how much text the AI can read at once (128k ≈ 96,000 words).">Reading Memory</span>: <strong>{m_ctx} tokens</strong> · <span class="nexus-term" data-tooltip="Average community user rating out of 5 stars.">Rating</span>: <strong>{rating_str}</strong>
                     </div>
                 </div>
                 <div style="text-align: right;">
                     <div class="nexus-match-cost nexus-tip" data-tooltip="Estimated monthly bill based on your expected daily requests and token length.">{cost_disp}{cost_suffix}</div>
-                    <div style="font-size: 0.72rem; color: #94A3B8; font-family: var(--font-mono);">
+                    <div style="font-size: 0.72rem; color: var(--nx-faint); font-family: var(--font-mono);">
                         <span class="nexus-term" data-tooltip="1M tokens is roughly 750,000 words. Input = what you send; Output = AI reply.">{sym}{in_cost:.3f} in / {sym}{out_cost:.3f} out per 1M</span>
                     </div>
                 </div>
             </div>
-            <div style="font-size: 0.86rem; color: #E2E8F0; background: rgba(56, 189, 248, 0.08); border-left: 3px solid #38BDF8; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px;">
+            <div style="font-size: 0.86rem; color: var(--nx-ink); background: rgba(0, 113, 227, 0.08); border-left: 3px solid var(--nx-accent); padding: 8px 12px; border-radius: 6px; margin-bottom: 10px;">
                 <strong>Why it fits you:</strong> {match_reason}
-                {adv_html}
                 {lim_html}
             </div>
             <div style="margin-bottom: 10px;">
-                <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: #A9B4C7; margin-bottom: 4px;">
+                <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--nx-muted); margin-bottom: 4px;">
                     <span class="nexus-term" data-tooltip="How well this model fits your task, budget, reading memory, and required features.">Task Suitability Match</span>
-                    <span style="color: #F8FAFC; font-weight: 600;">{suit_pct}% ({suit:.2f} / 1.00)</span>
+                    <span style="color: var(--nx-ink); font-weight: 600;">{suit_pct}% ({suit:.2f} / 1.00)</span>
                 </div>
                 <div class="nexus-bar-track">
                     <div class="nexus-bar-fill" style="width: {suit_pct}%;"></div>
@@ -2407,7 +2722,7 @@ def _render_discovery_result_cards(
                 <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
                     {cap_pills}
                 </div>
-                <div style="display: flex; gap: 6px; align-items: center; font-size: 0.78rem; color: #CBD5E1;">
+                <div style="display: flex; gap: 6px; align-items: center; font-size: 0.78rem; color: var(--nx-ink-2);">
                     <span><strong>Benchmark:</strong> {html.escape(str(bench_txt))}</span>
                     {prov_badge}
                 </div>
@@ -2434,37 +2749,45 @@ def _render_discovery_result_cards(
         with act3:
             with st.expander("Why This Model? & Technical Specs", expanded=False):
                 sp1, sp2, sp3 = st.columns(3)
-                sp1.metric("Reading Memory", f"{m_ctx} tokens")
+                sp1.metric("Match Score", f"{suit_pct}%")
                 sp2.metric("Input / 1M Tokens", f"{sym}{in_cost:.4f}" if in_cost > 0 else "Free")
                 sp3.metric("Output / 1M Tokens", f"{sym}{out_cost:.4f}" if out_cost > 0 else "Free")
-                st.write(f"**Reported Incidents:** {int(m.get('incident_count') or 0)}")
+                if advantages:
+                    st.write("**Strengths:** " + " · ".join(str(a) for a in advantages))
+                st.write(f"**Reading Memory:** {m_ctx} tokens · **Reported Incidents:** {int(m.get('incident_count') or 0)}")
                 if limitations:
                     st.write("**Things to keep in mind:** " + "; ".join(str(l) for l in limitations))
 
 
-def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact: bool = False) -> None:
+def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact: bool = False, show_heading: bool = True) -> None:
     """Shared Natural-Language AI Model Discovery section used by Home and Find a Model."""
     nl_widget_key = f"{key_prefix}_nl_input"
     if nl_widget_key not in st.session_state:
         st.session_state[nl_widget_key] = st.session_state.get("discovery_prompt_text", "")
 
-    st.markdown("### What do you need an AI model for?")
+    if show_heading:
+        st.markdown("### What do you need an AI model for?")
     st.caption(
         "Describe your goal in plain English — mention your task, budget, daily usage, or needs like coding, PDF reading, or images. "
         "We translate your description into transparent filters and match models strictly against our live registry."
     )
 
-    ex_cols = st.columns(len(_EXAMPLE_DISCOVERY_PROMPTS))
-    for i, (short_lbl, full_prompt) in enumerate(_EXAMPLE_DISCOVERY_PROMPTS):
-        with ex_cols[i]:
-            st.button(
-                short_lbl,
-                key=f"{key_prefix}_ex_prompt_{i}",
-                on_click=_set_discovery_example,
-                args=(nl_widget_key, full_prompt),
-                use_container_width=True,
-                help=full_prompt,
-            )
+    for row_start in range(0, len(_EXAMPLE_DISCOVERY_PROMPTS), 3):
+        ex_cols = st.columns(3)
+        for offset, ex_col in enumerate(ex_cols):
+            i = row_start + offset
+            if i >= len(_EXAMPLE_DISCOVERY_PROMPTS):
+                continue
+            short_lbl, full_prompt = _EXAMPLE_DISCOVERY_PROMPTS[i]
+            with ex_col:
+                st.button(
+                    short_lbl,
+                    key=f"{key_prefix}_ex_prompt_{i}",
+                    on_click=_set_discovery_example,
+                    args=(nl_widget_key, full_prompt),
+                    use_container_width=True,
+                    help=full_prompt,
+                )
 
     prompt_val = st.text_area(
         "Describe what you need in plain English:",
@@ -2473,7 +2796,10 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
         placeholder="Example: I need an AI for Python coding, summarizing 50-page PDFs, and answering 200 messages/day for under $15/month.",
         label_visibility="collapsed",
     )
-    st.session_state["discovery_prompt_text"] = prompt_val
+    # Keep the shared prompt draft in sync without letting an empty widget on one
+    # page wipe a prompt the user typed on the other page.
+    if prompt_val:
+        st.session_state["discovery_prompt_text"] = prompt_val
 
     b_col1, b_col2, _ = st.columns([1.6, 1.3, 3.1])
     with b_col1:
@@ -2517,12 +2843,15 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
                 "required_capabilities": list(req.required_capabilities),
                 "reasoning_required": bool(req.reasoning_required),
                 "priority": req.priority,
+                "search_keywords": list(getattr(req, "search_keywords", []) or []),
+                "suggested_model_names": list(getattr(req, "suggested_model_names", []) or []),
             }
             st.session_state["discovery_meta"] = {
                 "interpreter_source": req.interpreter_source,
                 "status_message": req.status_message,
                 "budget_assumed": req.budget_assumed,
                 "usage_assumed": req.usage_assumed,
+                "unsupported_note": getattr(req, "unsupported_note", "") or "",
                 "notes": req.notes,
             }
             st.session_state.pop("discovery_last_sig", None)
@@ -2543,11 +2872,14 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
     )
     render_html(
         f'<div style="display:flex;align-items:center;gap:10px;margin:10px 0 6px 0;">'
-        f'<span style="font-size:1.0rem;font-weight:700;color:#F8FAFC;">Interpreted Requirements (Editable)</span>'
-        f'{src_badge}</div>'
+        f'<span style="font-size:1.0rem;font-weight:700;color:var(--nx-ink);">Interpreted Requirements (Editable)</span>'
+        f'{src_badge}{_uc_chip_html(d_params.get("intended_task"))}</div>'
     )
     if d_meta and d_meta.get("status_message"):
         st.caption(d_meta["status_message"])
+
+    if d_meta and d_meta.get("unsupported_note"):
+        st.warning(d_meta["unsupported_note"])
 
     assumed_notes = []
     if d_meta and d_meta.get("budget_assumed"):
@@ -2593,7 +2925,7 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
                     f"Monthly Budget Cap ({curr_info['code']} {sym})",
                     min_value=0.0,
                     max_value=100000.0,
-                    value=float(default_b),
+                    value=min(max(float(default_b), 0.0), 100000.0),
                     step=1.0,
                     help="Maximum estimated monthly spend you want to stay within.",
                     key=f"{key_prefix}_ed_budget",
@@ -2669,6 +3001,8 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
                 "required_capabilities": list(caps_edit),
                 "reasoning_required": bool(reason_edit),
                 "priority": sel_prio_edit,
+                "search_keywords": list(d_params.get("search_keywords") or []),
+                "suggested_model_names": list(d_params.get("suggested_model_names") or []),
             }
             st.session_state.pop("discovery_last_sig", None)
             st.rerun()
@@ -2686,11 +3020,13 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
         int(d_params.get("daily_requests") or 100),
         int(d_params.get("avg_input_tokens") or 1500),
         int(d_params.get("avg_output_tokens") or 500),
+        tuple(d_params.get("search_keywords") or []),
+        tuple(d_params.get("suggested_model_names") or []),
         st.session_state.currency,
         int(max_results),
     )
     if st.session_state.get("discovery_last_sig") != cur_sig or "discovery_results" not in st.session_state:
-        res_payload = data.discover_models(
+        _disc_kwargs = dict(
             intended_task=d_params["intended_task"],
             budget_currency=st.session_state.currency,
             monthly_budget=d_params.get("monthly_budget"),
@@ -2704,11 +3040,24 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
             avg_output_tokens=int(d_params.get("avg_output_tokens") or 500),
             limit=max_results,
         )
+        _disc_params = inspect.signature(data.discover_models).parameters
+        if "search_keywords" in _disc_params:
+            _disc_kwargs["search_keywords"] = d_params.get("search_keywords") or []
+        if "suggested_model_names" in _disc_params:
+            _disc_kwargs["suggested_model_names"] = d_params.get("suggested_model_names") or []
+        res_payload = data.discover_models(**_disc_kwargs)
         st.session_state["discovery_results"] = res_payload
         st.session_state["discovery_last_sig"] = cur_sig
 
     res_payload = st.session_state.get("discovery_results") or {}
     matches = res_payload.get("results") or []
+    not_in_db = res_payload.get("not_in_db_models") or []
+    if not_in_db:
+        st.info(
+            "AI also suggested model(s) outside our 209-model registry ("
+            + ", ".join(str(x) for x in not_in_db)
+            + ") — showing the closest verified models from our database below."
+        )
     task_label = USE_CASE_LABELS.get(d_params["intended_task"], d_params["intended_task"].title())
 
     st.markdown(f"#### Top Recommended AI Models for {task_label} ({len(matches)} shown)")
@@ -2728,6 +3077,72 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
         _render_export_bar(matches, "nexus_ai_discovery_matches", f"{key_prefix}_nl_export")
 
 
+# Visual goal picker (Find a Model): one illustrated card per use case.
+_GOAL_PROMPTS = {
+    "Software Engineering & Coding": "I need an AI for coding: writing, explaining and fixing code",
+    "Creative Writing & Scriptwriting": "I need an AI for writing emails, blog posts, scripts and creative content",
+    "Academic Research & Literature Review": "I need an AI for research: reading long papers and PDFs and summarizing them accurately",
+    "Financial Data Extraction & Analysis": "I need an AI for math and data analysis: extracting numbers from documents and working with spreadsheets",
+    "Customer Support Agent": "I want an AI chatbot for customer support answering short customer questions",
+    "Image Generation & Visual Creation": "I need an AI that can generate images and visuals",
+    "Autonomous Task Execution": "We need a model with tool calling and reasoning for multi-step workflow automation",
+}
+
+
+def _uc_chip_html(db_name) -> str:
+    """Small tinted chip with the use case's illustration (shown next to the interpreted goal)."""
+    art = USE_CASE_ART.get(db_name or "")
+    if not art:
+        return ""
+    stem, tint, label = art
+    return f'<span class="nx-uc-chip nx-uc-{tint}">{illustration_img(stem, 22, "nx-uc-chip-img")}{html.escape(label)}</span>'
+
+
+def _pick_goal(db_name: str, key_prefix: str = "matcher") -> None:
+    """Goal card callback: fills the existing controls (manual task select, plain-English box, editable goal)."""
+    st.session_state["goal_pick"] = db_name
+    friendly = USE_CASE_LABELS.get(db_name, db_name)
+    try:
+        _, _, uc_opts = data.get_filter_options()
+    except Exception:
+        uc_opts = []
+    if db_name in uc_opts:
+        st.session_state["matcher_friendly_task_sel"] = friendly
+    prompt = _GOAL_PROMPTS.get(db_name)
+    if prompt:
+        _set_discovery_example(f"{key_prefix}_nl_input", prompt)
+    if st.session_state.get("discovery_params"):
+        st.session_state["discovery_params"]["intended_task"] = db_name
+        st.session_state.pop(f"{key_prefix}_ed_task", None)
+        st.session_state.pop("discovery_last_sig", None)
+
+
+def _render_goal_picker(key_prefix: str = "matcher") -> None:
+    """Seven illustrated goal cards; each is a real st.button stretched over its card."""
+    selected = st.session_state.get("goal_pick")
+    if not selected and st.session_state.get("matcher_finder_mode") == "Configure Filters Manually":
+        cur = st.session_state.get("matcher_friendly_task_sel")
+        selected = next((k for k, v in USE_CASE_LABELS.items() if v == cur), None)
+    render_html('<div class="nx-goal-head">Pick a goal</div>')
+    items = [(k, USE_CASE_ART[k]) for k in VALID_USE_CASES if k in USE_CASE_ART]
+    cols = st.columns(len(items), gap="small")
+    for i, (col, (db_name, (stem, tint, label))) in enumerate(zip(cols, items)):
+        with col, st.container(key=f"nxgoal_{key_prefix}_{i}"):
+            sel_cls = " is-selected" if db_name == selected else ""
+            render_html(
+                f'<div class="nx-goal nx-uc-{tint}{sel_cls}">'
+                f'<div class="nx-goal-art">{illustration_img(stem, 150)}</div>'
+                f'<div class="nx-goal-label">{html.escape(label)}</div></div>'
+            )
+            st.button(
+                label,
+                key=f"{key_prefix}_goal_btn_{i}",
+                on_click=_pick_goal,
+                args=(db_name, key_prefix),
+                use_container_width=True,
+            )
+
+
 def page_matcher():
     render_header(
         "matcher",
@@ -2736,7 +3151,6 @@ def page_matcher():
         help_title="Quick Tip for Beginners",
         help_desc="1M tokens is roughly 750,000 words, and Reading Memory (Context Window) is how much text the AI can read at once. All matches come directly from live pricing and evaluation data."
     )
-    render_recent_history_sidebar()
 
     # Comparison Tray Shortcut Banner if >= 2 models queued
     if len(st.session_state.compare_list) >= 2:
@@ -2746,6 +3160,8 @@ def page_matcher():
         with c_btn:
             if st.button("Compare Selected →", key="matcher_goto_compare_btn", use_container_width=True):
                 st.switch_page(nav_pages["compare"])
+
+    _render_goal_picker("matcher")
 
     finder_mode = st.radio(
         "How would you like to find a model?",
@@ -2873,6 +3289,7 @@ def page_matcher():
         _render_discovery_result_cards(matches, sym=sym, key_prefix="match_manual")
         _render_export_bar(matches, "nexus_recommended_models", "matcher_export")
     else:
+        render_html(empty_state_html("Nothing matched — yet."))
         st.warning("No models matched all of your criteria. Try raising the maximum budget slightly, setting reading memory to Any, or removing extra feature filters.")
 
 
@@ -2887,7 +3304,6 @@ def page_reviews():
         help_title="Reviews & Issues Guide",
         help_desc="Check if an AI model has frequent errors or outages, read user ratings, or submit your own review."
     )
-    render_recent_history_sidebar()
 
     tab_ledger, tab_revs, tab_submit = st.tabs(["Incident Ledger", "Community Reviews", "Submit Audit / Report"])
 
@@ -2923,10 +3339,10 @@ def page_reviews():
                 inc_rows_html += f"""
                 <tr>
                     <td style="width: 100px;">{sev_badge}</td>
-                    <td style="font-weight: 600; color: #EDEFE9; width: 180px;">{model_str}</td>
+                    <td style="font-weight: 600; color: var(--nx-ink); width: 180px;">{model_str}</td>
                     <td style="width: 140px;"><span class="nexus-badge badge-neutral">{mode}</span></td>
-                    <td style="color: #CCCFC7; line-height: 1.4;">{desc_str}</td>
-                    <td class="num" style="width: 160px; font-size: 0.78rem; color: #A3A89C;">{time_str}</td>
+                    <td style="color: var(--nx-ink-2); line-height: 1.4;">{desc_str}</td>
+                    <td class="num" style="width: 160px; font-size: 0.78rem; color: var(--nx-muted);">{time_str}</td>
                 </tr>
                 """
 
@@ -2935,11 +3351,10 @@ def page_reviews():
                 <table class="nexus-table">
                     <thead>
                         <tr>
-                            <th style="width: 100px;">Severity</th>
-                            <th style="width: 180px;">Model</th>
-                            <th style="width: 140px;">Failure Mode</th>
+                            <th style="width: 92px;">Severity</th>
+                            <th style="width: 150px;">Model</th>
+                            <th style="width: 120px;">Failure Mode</th>
                             <th>Incident Description</th>
-                            <th class="num" style="width: 160px;">Logged At</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -2961,12 +3376,12 @@ def page_reviews():
                 stars_str = "★" * score + "☆" * (5 - score)
                 rev_rows_html += f"""
                 <tr>
-                    <td style="font-weight: 600; color: #EDEFE9; width: 170px;">{rev.get('Model', '')}</td>
-                    <td style="color: #38BDF8; font-weight: 700; width: 110px;">{stars_str}</td>
-                    <td style="width: 150px; color: #A3A89C; font-size: 0.82rem;">{rev.get('Reviewer', '')}</td>
-                    <td style="font-weight: 500; color: #EDEFE9; width: 220px;">{rev.get('Title', '')}</td>
-                    <td style="color: #CCCFC7; line-height: 1.4;">{rev.get('Observations', '')}</td>
-                    <td class="num" style="width: 110px; font-size: 0.78rem; color: #A3A89C;">{str(rev.get('Date', ''))[:10]}</td>
+                    <td style="font-weight: 600; color: var(--nx-ink); width: 170px;">{rev.get('Model', '')}</td>
+                    <td style="color: var(--nx-accent); font-weight: 700; width: 110px;">{stars_str}</td>
+                    <td style="width: 150px; color: var(--nx-muted); font-size: 0.82rem;">{rev.get('Reviewer', '')}</td>
+                    <td style="font-weight: 500; color: var(--nx-ink); width: 220px;">{rev.get('Title', '')}</td>
+                    <td style="color: var(--nx-ink-2); line-height: 1.4;">{rev.get('Observations', '')}</td>
+                    <td class="num" style="width: 110px; font-size: 0.78rem; color: var(--nx-muted);">{str(rev.get('Date', ''))[:10]}</td>
                 </tr>
                 """
             render_html(f"""
@@ -2974,12 +3389,10 @@ def page_reviews():
                 <table class="nexus-table">
                     <thead>
                         <tr>
-                            <th style="width: 170px;">Model</th>
-                            <th style="width: 110px;">Rating</th>
-                            <th style="width: 150px;">Reviewer</th>
-                            <th style="width: 220px;">Headline</th>
-                            <th>Observations</th>
-                            <th class="num" style="width: 110px;">Date</th>
+                            <th style="width: 150px;">Model</th>
+                            <th style="width: 100px;">Rating</th>
+                            <th style="width: 130px;">Reviewer</th>
+                            <th>Review</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -3046,7 +3459,6 @@ def page_analytics():
         help_title="Reports Guide",
         help_desc="Pick a report below to view charts, filter by AI company, and export tables as CSV or JSON."
     )
-    render_recent_history_sidebar()
 
     # --------------------------------------------------------------------------
     # REPORT BUILDER BAR
@@ -3168,7 +3580,7 @@ def page_analytics():
                     <div class="nexus-insight-desc">{k['desc']}</div>
                     <div class="nexus-card-tooltip">
                         <div class="nexus-tooltip-hdr">TELEMETRY INSIGHT</div>
-                        <div class="nexus-tooltip-title">{k['label']}: <span style="color:#38BDF8;">{k['val']}</span></div>
+                        <div class="nexus-tooltip-title">{k['label']}: <span style="color:var(--nx-accent);">{k['val']}</span></div>
                         <div class="nexus-tooltip-body">{k['desc']}. Calculated live across all active models matching the selected cohort criteria.</div>
                     </div>
                 </div>
@@ -3215,7 +3627,7 @@ def page_analytics():
             x_field = rep_meta.get("x")
             y_field = rep_meta.get("y")
             b_chart = alt.Chart(df_chart.head(20)).mark_bar(cornerRadiusTopRight=3, cornerRadiusBottomRight=3).encode(
-                y=alt.Y(f"{y_field}:N", sort="-x", title=None, axis=alt.Axis(labelColor="#CCCFC7", labelFontSize=12)),
+                y=alt.Y(f"{y_field}:N", sort="-x", title=None, axis=alt.Axis(labelFontSize=12)),
                 x=alt.X(f"{x_field}:Q", title=rep_meta.get("title", x_field)),
                 color=alt.Color(f"{y_field}:N", scale=alt.Scale(range=CHART_PALETTE), legend=None),
                 tooltip=[alt.Tooltip(c) for c in df_chart.columns]
@@ -3252,21 +3664,21 @@ def page_analytics():
                             cnt = len(tier_models)
                             st.markdown(f"**{grp}** — {cnt} model{'s' if cnt != 1 else ''}")
                             pill_html = " ".join([
-                                f'<span style="display:inline-block;background:#1C1F1A;border:1px solid #242722;border-radius:4px;padding:3px 9px;margin:2px 3px 2px 0;font-size:0.76rem;color:#CCCFC7;font-family:var(--font-mono);">'
+                                f'<span style="display:inline-block;background:var(--nx-line);border:1px solid var(--nx-line);border-radius:4px;padding:3px 9px;margin:2px 3px 2px 0;font-size:0.76rem;color:var(--nx-ink-2);font-family:var(--font-mono);">'
                                 f'{m["version_name"]}'
-                                f'<span style="color:#6B6E66;margin-left:5px;">{m["provider_name"]}</span>'
+                                f'<span style="color:var(--nx-faint);margin-left:5px;">{m["provider_name"]}</span>'
                                 f'</span>'
                                 for m in tier_models[:20]
                             ])
                             if cnt > 20:
-                                pill_html += f'<span style="color:#6B6E66;font-size:0.74rem;margin-left:4px;">+{cnt-20} more</span>'
+                                pill_html += f'<span style="color:var(--nx-faint);font-size:0.74rem;margin-left:4px;">+{cnt-20} more</span>'
                             render_html(f'<div style="margin-bottom:14px;line-height:2.0;">{pill_html}</div>')
 
         # --------------------------------------------------------------------------
         # VIEW DATA (Optional Expander per rule 1: Tables only where necessary)
         # --------------------------------------------------------------------------
         with st.expander(f"View Raw Data Table ({len(rep_rows)} records)", expanded=False):
-            st.dataframe(df_chart, use_container_width=True, hide_index=True)
+            _render_styled_data_table(df_chart, sym=sym, max_rows=150)
 
         # --------------------------------------------------------------------------
         # EXPORT & SUMMARY BAR
@@ -3320,163 +3732,484 @@ def page_analytics():
 # ==============================================================================
 # PRE-APP ONBOARDING & MANDATORY SIGN-UP / SIGN-IN GATE (NO GUEST MODE)
 # ==============================================================================
-def page_welcome():
-    """Clear product landing & mandatory Sign Up / Sign In gate (no guest mode)."""
+def _hero_html(sub_html: str, title_html: str = 'Find your <span class="nx-grad">AI.</span>') -> str:
+    """Hero with the floating clay illustration beside the headline."""
+    return f"""
+    <div class="nx-hero nx-hero-art">
+        <div class="nx-hero-text">
+            <div class="nx-hero-eyebrow nx-brand-eyebrow">{brand_mark(20)}<b>NEXUS AI</b><span class="nx-eyebrow-dot">·</span>{html.escape(BRAND_TAGLINE)}</div>
+            <div class="nx-hero-title">{title_html}</div>
+            <p class="nx-hero-sub">{sub_html}</p>
+        </div>
+        <div class="nx-hero-visual">{illustration_img("hero", 330, "nx-hero-img")}</div>
+    </div>
+    """
+
+
+def _provider_strip_info() -> dict:
+    """Per-provider model count + cheapest model, from the catalogue the Explore page already loads."""
+    info = {}
+    try:
+        catalog = data.get_models(currency=st.session_state.currency)
+    except Exception:
+        catalog = []
+    sym = CURRENCIES.get(st.session_state.currency, CURRENCIES["USD ($)"])["symbol"]
+    for m in catalog:
+        prov = m.get("provider_name") or ""
+        if not prov:
+            continue
+        entry = info.setdefault(prov, {"count": 0, "_best": None})
+        entry["count"] += 1
+        try:
+            cost = float(m.get("Input / 1M") or 0.0) + float(m.get("Output / 1M") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if entry["_best"] is None or cost < entry["_best"][0]:
+            entry["_best"] = (cost, m)
+    for prov, entry in info.items():
+        best = entry.pop("_best")
+        if best:
+            cost, m = best
+            entry["cheapest"] = str(m.get("Model") or "").strip()
+            if m.get("is_free") or cost == 0:
+                entry["price"] = "Free"
+            else:
+                entry["price"] = f"{sym}{float(m.get('Input / 1M') or 0):,.2f} / 1M in"
+    if not info:
+        for m in data.get_model_selection_list():
+            e = info.setdefault(m["provider_name"], {"count": 0})
+            e["count"] += 1
+    return info
+
+
+POPULAR_MATCHUPS = [
+    ("GPT-5", "Claude Opus 4.6", "Flagship vs flagship"),
+    ("Gemini 2.5 Pro", "GPT-5", "Long documents & research"),
+    ("DeepSeek V3.2", "Llama 4 Maverick", "Open-weights value"),
+    ("Claude Haiku 4.5", "Gemini 2.5 Flash", "Fast & affordable"),
+    ("Grok 4.5", "Claude Opus 4.5", "Reasoning heavyweights"),
+    ("Mistral Large 3 2512", "Qwen3 235B A22B Instruct 2507", "Europe vs China"),
+]
+
+
+def _render_popular_matchups(all_models, key_prefix: str, interactive: bool = True) -> None:
+    """Grid of popular head-to-head cards with both providers' logos."""
+    by_name = {m["version_name"]: m for m in all_models}
+    pairs = [(by_name[a], by_name[b], sub) for a, b, sub in POPULAR_MATCHUPS if a in by_name and b in by_name]
+    if not pairs:
+        return
     render_html("""
-    <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 16px;">
-        <span class="nexus-brand-diamond">◆</span>
-        <span class="nexus-brand-wordmark" style="font-size: 1.4rem;">NEXUS AI</span>
-        <span class="nexus-badge badge-lime" style="font-size: 0.72rem; padding: 3px 10px; border-radius: 20px;">AI Model Registry &amp; Cost Estimator</span>
+    <div class="nx-section">
+        <div class="nx-section-title">Popular matchups.</div>
+        <p class="nx-section-sub">The comparisons people run most. One click to see them side by side.</p>
+    </div>
+    """)
+    for row_start in range(0, len(pairs), 3):
+        with st.container(key=f"nxeq_mu_{key_prefix}_{row_start}"):
+            cols = st.columns(3)
+        for col, (ma, mb, sub) in zip(cols, pairs[row_start:row_start + 3]):
+            with col, st.container(key=f"nxmu_{key_prefix}_{ma['version_id']}_{mb['version_id']}"):
+                render_html(f"""
+                <div class="nx-matchup nx-eq-card">
+                    <div class="nx-matchup-logos">{logo_img(ma['provider_name'], 30)}<span class="nx-vs">vs</span>{logo_img(mb['provider_name'], 30)}</div>
+                    <div class="nx-matchup-title">{html.escape(ma['version_name'])} <span style="color:var(--nx-faint);font-weight:500;">vs</span> {html.escape(mb['version_name'])}</div>
+                    <div class="nx-matchup-sub">{html.escape(sub)}</div>
+                </div>
+                """)
+                if interactive and st.button("Compare", key=f"{key_prefix}_matchup_{ma['version_id']}_{mb['version_id']}", use_container_width=True):
+                    st.session_state.compare_list = [ma["version_id"], mb["version_id"]]
+                    st.session_state.pop("cmp_multiselect", None)
+                    st.switch_page(nav_pages["compare"])
+
+
+def _render_brand_footer() -> None:
+    """Slim brand footer for Home and Welcome."""
+    render_html(f"""
+    <div class="nx-footer">
+        <div class="nx-footer-brand">{brand_mark(22)}<b>NEXUS AI</b><span class="nx-footer-tag">{html.escape(BRAND_TAGLINE)}</span></div>
+        <div class="nx-footer-note">A Database Systems project</div>
     </div>
     """)
 
-    col_intro, col_auth = st.columns([1.35, 1.0], gap="large")
 
-    with col_intro:
-        render_html("""
-        <div class="nexus-onboard-hero">
-            <div class="nexus-hero-eyebrow">209 AI MODELS · 9 PROVIDERS · 166 CURRENCIES</div>
-            <div class="nexus-hero-title">Find the Right AI Model for Your Needs.</div>
-            <p class="nexus-hero-sub">
-                Explore, compare, and discover AI models based on their capabilities, performance, and pricing.
-                Make informed decisions without searching through multiple providers.
-            </p>
-            <div style="margin-top: 12px; font-size: 0.90rem; color: #7DD3FC; font-weight: 600;">
-                Find the right AI model for your needs and budget.
-            </div>
-        </div>
+def _welcome_stash_prompt() -> None:
+    """Keep the signed-out visitor's plain-English request so Home pre-fills it after sign-in."""
+    st.session_state["discovery_prompt_text"] = st.session_state.get("welcome_nl_input", "")
 
-        <div class="nexus-onboard-grid">
-            <div class="nexus-onboard-card nexus-accent-0">
-                <div class="nexus-onboard-card-hdr">
-                    <span class="nexus-onboard-icon">🔎</span>
-                    <span class="nexus-onboard-card-title">Find a Model by Goal</span>
-                </div>
-                <div class="nexus-onboard-card-desc">
-                    Pick what you need — Coding, Writing, Research, Math, Support, or Images — and see matched models with clear reasons.
-                </div>
-            </div>
-            <div class="nexus-onboard-card nexus-accent-1">
-                <div class="nexus-onboard-card-hdr">
-                    <span class="nexus-onboard-icon">⚖️</span>
-                    <span class="nexus-onboard-card-title">Compare Side-by-Side</span>
-                </div>
-                <div class="nexus-onboard-card-desc">
-                    Put 2 to 4 AI tools next to each other to compare monthly spend, reading memory, and quality ratings.
-                </div>
-            </div>
-            <div class="nexus-onboard-card nexus-accent-4">
-                <div class="nexus-onboard-card-hdr">
-                    <span class="nexus-onboard-icon">💰</span>
-                    <span class="nexus-onboard-card-title">Estimate Monthly Cost</span>
-                </div>
-                <div class="nexus-onboard-card-desc">
-                    Enter your expected daily requests to preview realistic monthly bills and spot free models before spending anything.
-                </div>
-            </div>
-            <div class="nexus-onboard-card nexus-accent-5">
-                <div class="nexus-onboard-card-hdr">
-                    <span class="nexus-onboard-icon">⭐</span>
-                    <span class="nexus-onboard-card-title">Transparent Reviews &amp; Data</span>
-                </div>
-                <div class="nexus-onboard-card-desc">
-                    Read community ratings, inspect known outages, and clearly see Official benchmarks vs. Seeded baseline samples.
-                </div>
-            </div>
-        </div>
 
-        <div class="nexus-steps-strip">
-            <span style="font-size: 0.78rem; font-weight: 700; color: #7DD3FC; text-transform: uppercase; letter-spacing: 0.06em;">How it works:</span>
-            <span class="nexus-step-pill">1. Create an account</span>
-            <span style="color: #6E7B91;">→</span>
-            <span class="nexus-step-pill">2. Tell us your task &amp; budget</span>
-            <span style="color: #6E7B91;">→</span>
-            <span class="nexus-step-pill">3. Compare &amp; choose</span>
-        </div>
-        """)
+_AUTH_MODES = ["Sign up", "Sign in"]
 
-    with col_auth:
-        render_html("""
-        <div class="nexus-auth-banner">
-            <div style="font-size: 1.15rem; font-weight: 700; color: #F8FAFC; margin-bottom: 4px;">
-                Sign Up to Access NEXUS AI
-            </div>
-            <div style="font-size: 0.85rem; color: #CBD5E1; line-height: 1.45;">
-                Create a free account to use the Model Finder, Compare tools, Cost Calculator, and exports — or sign in below.
-            </div>
-        </div>
-        """)
 
-        tab_signup, tab_login = st.tabs(["Create Free Account (Sign Up)", "Sign In (User / Admin)"])
+def _keep_auth_mode() -> None:
+    """Segmented controls can be deselected; fall back to Sign up so a form is always shown."""
+    val = st.session_state.get("welcome_auth_mode")
+    if val in _AUTH_MODES:
+        st.session_state["_auth_mode_last"] = val
+    else:
+        st.session_state["welcome_auth_mode"] = st.session_state.get("_auth_mode_last", _AUTH_MODES[0])
 
-        with tab_signup:
-            with st.form("welcome_signup_form"):
-                s_user = st.text_input("Choose a Username:", placeholder="3-50 chars (letters, numbers, _ or -)")
-                s_email = st.text_input("Email Address (Optional):", placeholder="you@example.com")
-                s_pass = st.text_input("Create Password (min 6 characters):", type="password")
-                s_pass2 = st.text_input("Confirm Password:", type="password")
-                s_btn = st.form_submit_button("Create Account", type="primary", use_container_width=True)
-                if s_btn:
-                    if s_pass != s_pass2:
-                        st.error("Passwords do not match.")
-                    else:
-                        ok, msg, user_info = auth.register_user(s_user, s_pass, s_email)
-                        if ok and user_info:
-                            _set_auth_session(user_info)
-                            _push_flash(f"Welcome to NEXUS AI, @{user_info['username']}!", icon="🎉")
-                            st.rerun()
-                        else:
-                            st.error(msg)
 
-        with tab_login:
-            with st.form("welcome_login_form"):
-                l_user = st.text_input("Username:", placeholder="Enter your username (case-sensitive)")
-                l_pass = st.text_input("Password:", type="password", placeholder="Enter your password (case-sensitive)")
-                st.caption("Both username and password are case-sensitive.")
-                l_btn = st.form_submit_button("Sign In", type="primary", use_container_width=True)
-                if l_btn:
-                    ok, msg, user_info = auth.authenticate_user(l_user, l_pass)
+@st.dialog("Account")
+def _open_welcome_auth_dialog() -> None:
+    """Modal Sign Up / Sign In dialog opened from the Welcome page CTAs."""
+    if st.session_state.get("welcome_auth_mode") not in _AUTH_MODES:
+        st.session_state["welcome_auth_mode"] = _AUTH_MODES[0]
+    mode = st.session_state["welcome_auth_mode"]
+    heading, subtitle = (
+        ("Join NEXUS AI", "Free account for the Model Finder, Compare, Cost Calculator and exports.")
+        if mode == _AUTH_MODES[0]
+        else ("Welcome back", "Sign in to pick up where you left off.")
+    )
+    render_html(f"""
+    <div class="nx-auth-head">
+        <div class="nx-auth-logo">{brand_mark(44)}</div>
+        <div class="nx-auth-title">{heading}</div>
+        <div class="nx-auth-sub">{subtitle}</div>
+    </div>
+    """)
+    st.segmented_control(
+        "Account",
+        _AUTH_MODES,
+        key="welcome_auth_mode",
+        on_change=_keep_auth_mode,
+        label_visibility="collapsed",
+    )
+
+    if mode == _AUTH_MODES[0]:
+        with st.form("welcome_signup_form", border=False):
+            s_user = st.text_input("Username", placeholder="3-50 chars (letters, numbers, _ or -)")
+            s_email = st.text_input("Email (optional)", placeholder="you@example.com")
+            s_pass = st.text_input("Password (min 6 characters)", type="password")
+            s_pass2 = st.text_input("Confirm password", type="password")
+            s_btn = st.form_submit_button("Create Account", type="primary", use_container_width=True)
+            if s_btn:
+                if s_pass != s_pass2:
+                    st.error("Passwords do not match.")
+                else:
+                    ok, msg, user_info = auth.register_user(s_user, s_pass, s_email)
                     if ok and user_info:
                         _set_auth_session(user_info)
-                        _push_flash(f"Welcome back, @{user_info['username']}!", icon="✅")
+                        _push_flash(f"Welcome to NEXUS AI, @{user_info['username']}!", icon="🎉")
                         st.rerun()
                     else:
                         st.error(msg)
+    else:
+        with st.form("welcome_login_form", border=False):
+            l_user = st.text_input("Username", placeholder="Enter your username (case-sensitive)")
+            l_pass = st.text_input("Password", type="password", placeholder="Enter your password (case-sensitive)")
+            st.caption("Both username and password are case-sensitive.")
+            l_btn = st.form_submit_button("Sign In", type="primary", use_container_width=True)
+            if l_btn:
+                ok, msg, user_info = auth.authenticate_user(l_user, l_pass)
+                if ok and user_info:
+                    _set_auth_session(user_info)
+                    _push_flash(f"Welcome back, @{user_info['username']}!", icon="✅")
+                    st.rerun()
+                else:
+                    st.error(msg)
+        render_html('<div class="nx-auth-hint">Admins use the same sign-in.</div>')
 
-        if not data.is_cloud_mysql():
-            st.caption("⚠️ Running in local fallback mode (Cloud MySQL offline).")
+
+def page_welcome():
+    """Clear product landing & modal Sign Up / Sign In gate (auth form stays hidden until clicked)."""
+    brand_col, theme_col = st.columns([3, 2], vertical_alignment="center")
+    with brand_col:
+        render_html(f'<div class="nx-brandbar">{brand_wordmark(26)}</div>')
+    with theme_col:
+        render_theme_control("welcome")
+    kpi = data.get_kpis(st.session_state.currency)
+    render_html(_hero_html(
+        "Tell us what you want to accomplish, and NEXUS AI will help you discover suitable AI models, compare their capabilities, and understand their estimated costs.",
+        title_html='Find the Right <span class="nx-grad">AI Model</span> for Your Needs.',
+    ))
+    _, cta_col, _ = st.columns([1.3, 2.4, 1.3])
+    with cta_col:
+        b1, b2 = st.columns([1.4, 1.0], gap="small")
+        with b1:
+            if st.button("Sign Up to Get Started", type="primary", use_container_width=True, key="welcome_cta_signup"):
+                st.session_state["welcome_auth_mode"] = _AUTH_MODES[0]
+                _open_welcome_auth_dialog()
+        with b2:
+            if st.button("Sign In", use_container_width=True, key="welcome_cta_signin"):
+                st.session_state["welcome_auth_mode"] = _AUTH_MODES[1]
+                _open_welcome_auth_dialog()
+        render_html(
+            '<p style="text-align:center;font-size:0.9rem;color:var(--nx-muted);margin:6px 0 0 0;">'
+            "Create your account to tell us what you need and discover the right AI model for your requirements and budget."
+            "</p>"
+        )
+    render_html(f"""
+    <div class="nx-statline">
+        <b>{kpi['total_models']}</b> models · <b>{kpi['total_providers']}</b> AI companies · <b>166</b> currencies ·
+        up to <b>{kpi['max_context_str']}</b> tokens of reading memory
+    </div>
+    """)
+    _all_models = data.get_model_selection_list()
+    _providers = sorted({m["provider_name"] for m in _all_models})
+    render_html(logo_strip(_providers, info=_provider_strip_info()))
+    st.markdown("<div class='nx-spacer-lg'></div>", unsafe_allow_html=True)
+
+    render_html("""
+    <div class="nx-section-title" style="margin-bottom: 18px;">Everything you need to choose.</div>
+    <div class="nexus-onboard-grid" style="margin-top: 0;">
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">Find a model by goal</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                Pick what you need — Coding, Writing, Research, Math, Support, or Images — and see matched models with clear reasons.
+            </div>
+        </div>
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">Compare side-by-side</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                Put 2 to 4 AI tools next to each other to compare monthly spend, reading memory, and quality ratings.
+            </div>
+        </div>
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">Estimate monthly cost</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                Enter your expected daily requests to preview realistic monthly bills and spot free models before spending anything.
+            </div>
+        </div>
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">Transparent reviews &amp; data</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                Read community ratings, inspect known outages, and clearly see Official benchmarks vs. Seeded baseline samples.
+            </div>
+        </div>
+    </div>
+
+    <div class="nexus-steps-strip">
+        <span style="font-weight: 600; color: var(--nx-ink);">How it works</span>
+        <span class="nexus-step-pill">1. Create an account</span>
+        <span style="color: var(--nx-faint);">→</span>
+        <span class="nexus-step-pill">2. Tell us your task &amp; budget</span>
+        <span style="color: var(--nx-faint);">→</span>
+        <span class="nexus-step-pill">3. Compare &amp; choose</span>
+    </div>
+    """)
+
+    render_html("""
+    <div class="nx-section-title" style="margin-top: 40px; margin-bottom: 10px;">About NEXUS AI.</div>
+    <p style="font-size: 1.02rem; color: var(--nx-muted); max-width: 760px; line-height: 1.55; margin-bottom: 22px;">
+        Choosing an AI model shouldn't mean jumping between dozens of provider pricing pages, confusing token tables,
+        and scattered benchmark claims. NEXUS AI brings verified specifications, real-world pricing in 166 currencies,
+        and honest community feedback together in one place.
+    </p>
+    <div class="nexus-onboard-grid" style="margin-top: 0;">
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">Why we built it</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                Built as a complete AI Model Registry &amp; Cost Estimator so developers, students, researchers, and teams
+                can match real workloads to the right model without guesswork.
+            </div>
+        </div>
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">Honest, grounded data</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                Every recommendation, price estimate, and capability badge comes from verified catalog records — never
+                fabricated scores, hidden assumptions, or paid placements.
+            </div>
+        </div>
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">Built for clarity</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                Switch effortlessly between Light and Dark modes, preview realistic monthly bills before spending,
+                and compare up to four models side by side once you sign in.
+            </div>
+        </div>
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">Your workspace, private</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                Create a free account to unlock guided model discovery, saved comparisons, custom cost estimates,
+                and community reviews tailored to your workflow.
+            </div>
+        </div>
+    </div>
+    """)
+    _render_brand_footer()
 
 
 # ==============================================================================
 # WORKSPACE 0: HOME (CALM LANDING & GUIDED DISCOVERY HUB)
 # ==============================================================================
-def page_home():
-    """Clear, calm, beginner-friendly Home screen with instant Natural-Language AI Discovery."""
-    render_header(
-        "home",
-        "Find the Right AI Model for Your Needs.",
-        "Explore, compare, and discover AI models based on their capabilities, performance, and pricing — without digging through dozens of provider sites.",
-        show_currency=True,
-    )
-    render_recent_history_sidebar()
+def _render_home_quick_access() -> None:
+    """Three calm next-step shortcuts after discovery."""
+    items = [
+        ("Explore Models", "Browse all models by price, provider, and reading memory.", "directory", "view_list"),
+        ("Compare Models", "Put 2 to 4 models side-by-side on cost and quality.", "compare", "compare_arrows"),
+        ("Cost Calculator", "Turn daily messages into a clear monthly estimate.", "calculator", "calculate"),
+    ]
+    cols = st.columns(3)
+    for col, (title, desc, page_key, icon) in zip(cols, items):
+        with col:
+            render_html(f"""
+            <div class="nexus-quick-card" style="min-height: 92px;">
+                <div class="nexus-quick-card-title">{title}</div>
+                <div class="nexus-quick-card-desc">{desc}</div>
+            </div>
+            """)
+            if st.button(
+                f"Open {title}",
+                key=f"home_quick_{page_key}",
+                icon=f":material/{icon}:",
+                use_container_width=True,
+            ):
+                st.switch_page(nav_pages[page_key])
 
-    render_html("""
-    <div class="nexus-onboard-hero" style="margin-bottom: 18px;">
-        <div class="nexus-hero-eyebrow">209 AI MODELS · 9 PROVIDERS · TRANSPARENT COST &amp; BENCHMARK MATCHING</div>
-        <div style="font-size: 1.05rem; font-weight: 600; color: #F8FAFC; margin-bottom: 6px;">
-            Start in plain English, or follow a guided path: Home → Find a Model → Compare → Estimate Cost → Choose.
-        </div>
-        <p style="font-size: 0.90rem; color: #CBD5E1; line-height: 1.55; margin: 0;">
-            Tell us what you want to build or accomplish below. We turn your sentence into editable filters, estimate your monthly bill, and explain why each model fits.
-        </p>
+
+def _render_home_stats(kpi: dict) -> None:
+    """Platform overview using only live database values."""
+    cards = [
+        ("AI Models", f"{kpi['total_models']}", "Models you can browse, compare, and evaluate."),
+        ("Providers", f"{kpi['total_providers']}", "AI companies tracked in the registry."),
+        ("Benchmark Scores", f"{int(kpi.get('total_benchmarks') or 0):,}", "Verified results across standardized suites."),
+        ("Avg Input Price", kpi["avg_input_price_str"], f"Typical cost per 1M input tokens in {st.session_state.currency}."),
+    ]
+    cols = st.columns(4)
+    for idx, (col, (label, val, tip)) in enumerate(zip(cols, cards)):
+        with col:
+            render_html(f"""
+            <div class="nexus-kpi-card nexus-accent-{idx % 6}">
+                <div class="nexus-kpi-label-row">
+                    <span class="nexus-kpi-label">{label}</span>
+                    <span class="nexus-card-info-badge">ⓘ</span>
+                </div>
+                <div class="nexus-kpi-val">{val}</div>
+                <div class="nexus-card-tooltip">
+                    <div class="nexus-tooltip-hdr">LIVE REGISTRY VALUE</div>
+                    <div class="nexus-tooltip-title">{label}: <span style="color:#38BDF8;">{val}</span></div>
+                    <div class="nexus-tooltip-body">{tip}</div>
+                </div>
+            </div>
+            """)
+
+
+def _render_provider_strip() -> None:
+    """Official provider branding driven by the real provider table."""
+    providers, _, _ = data.get_filter_options()
+    if not providers:
+        st.caption("Provider data is not available right now.")
+        return
+    chips = "".join(
+        f'<span class="nexus-provider-chip">{provider_logo_html(p, 18)}'
+        f"<span>{html.escape(str(p))}</span></span>"
+        for p in providers
+    )
+    render_html(f'<div class="nexus-provider-strip">{chips}</div>')
+
+
+def _as_int(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _render_home_activity() -> None:
+    """Recently viewed models and the current comparison list (real session data only)."""
+    selection = data.get_model_selection_list()
+    by_id = {_as_int(m.get("version_id")): m for m in selection}
+    recent_raw = data.get_recent_views(st.session_state.session_id)
+    seen, recent_ids = set(), []
+    for item in recent_raw:
+        vid = _as_int(item.get("version_id") if isinstance(item, dict) else item)
+        if vid and vid not in seen:
+            seen.add(vid)
+            recent_ids.append(vid)
+    compare_ids = [_as_int(v) for v in (st.session_state.compare_list or []) if _as_int(v) in by_id]
+
+    left, right = st.columns(2)
+    with left:
+        st.markdown("**Recently viewed**")
+        if recent_ids:
+            for vid in recent_ids[:4]:
+                item = by_id.get(vid, {})
+                name = str(item.get("version_name") or "Model")
+                provider = str(item.get("provider_name") or "AI provider")
+                rc1, rc2 = st.columns([3.2, 1.8])
+                with rc1:
+                    render_html(f"""
+                    <div class="nexus-activity-card">
+                        {provider_logo_html(provider, 22)}
+                        <div style="min-width: 0;">
+                            <div class="nexus-activity-name">{html.escape(name)}</div>
+                            <div class="nexus-activity-meta">{html.escape(provider)}</div>
+                        </div>
+                    </div>
+                    """)
+                with rc2:
+                    if st.button("Open", key=f"home_recent_open_{vid}", use_container_width=True):
+                        st.session_state.selected_models = vid
+                        st.switch_page(nav_pages["profile"])
+        else:
+            render_html(
+                '<div class="nexus-empty-state">No models viewed yet in this session. '
+                "Open any model to start your recent history.</div>"
+            )
+
+    with right:
+        st.markdown("**In your comparison list**")
+        if compare_ids:
+            for vid in compare_ids[:4]:
+                item = by_id.get(vid, {})
+                name = str(item.get("version_name") or "Model")
+                provider = str(item.get("provider_name") or "AI provider")
+                rc1, rc2 = st.columns([3.2, 1.8])
+                with rc1:
+                    render_html(f"""
+                    <div class="nexus-activity-card">
+                        {provider_logo_html(provider, 22)}
+                        <div style="min-width: 0;">
+                            <div class="nexus-activity-name">{html.escape(name)}</div>
+                            <div class="nexus-activity-meta">{html.escape(provider)}</div>
+                        </div>
+                    </div>
+                    """)
+                with rc2:
+                    if st.button("Compare", key=f"home_cmp_open_{vid}", use_container_width=True):
+                        st.switch_page(nav_pages["compare"])
+        else:
+            render_html(
+                '<div class="nexus-empty-state">Your comparison list is empty. '
+                "Add models from Explore or a model profile to compare them here.</div>"
+            )
+
+
+def page_home():
+    """Apple-style Home: hero + plain-English search, provider logos, popular matchups, guided paths."""
+    render_header("home", "", "", show_currency=True)
+
+    kpi = data.get_kpis(st.session_state.currency)
+    render_html(_hero_html("Say what you need in plain English. We match it to the right model, price it, and tell you why."))
+
+    # Embedded Intelligent Discovery Box right on Home (presets + plain-English search)
+    _render_intelligent_discovery(key_prefix="home", max_results=4, compact=True, show_heading=False)
+
+    # Compact stats line (replaces the old 4-card stat wall)
+    render_html(f"""
+    <div class="nx-statline">
+        <b>{kpi['total_models']}</b> models · <b>{kpi['total_providers']}</b> AI companies ·
+        avg <b>{kpi['avg_input_price_str']}</b> per 1M input tokens · up to <b>{kpi['max_context_str']}</b> tokens of reading memory
     </div>
     """)
 
-    # Embedded Intelligent Discovery Box right on Home
-    _render_intelligent_discovery(key_prefix="home", max_results=4, compact=True)
-
-    st.divider()
-    cta1, cta2, cta3, _ = st.columns([1.4, 1.4, 1.4, 1.8])
+    cta1, cta2, cta3 = st.columns(3)
     with cta1:
         if st.button("Open Full Finder", key="home_find_model_cta", type="primary", help="Open the dedicated Find a Model workspace with both plain-English and manual filters.", use_container_width=True):
             st.switch_page(nav_pages["matcher"])
@@ -3487,48 +4220,69 @@ def page_home():
         if st.button("Compare Models", key="home_compare_cta", help="Compare 2 to 4 AI models side-by-side on cost, capabilities, and benchmarks.", use_container_width=True):
             st.switch_page(nav_pages["compare"])
 
-    st.write("")
-    render_stat_cards()
+    # Provider logo strip
+    all_models = data.get_model_selection_list()
+    providers = []
+    for m in all_models:
+        if m["provider_name"] not in providers:
+            providers.append(m["provider_name"])
+    render_html(f"""
+    <div class="nx-section" style="text-align:center;">
+        <div class="nx-section-title">Every major lab. One place.</div>
+        <p class="nx-section-sub">Prices, memory, benchmarks and reviews from {len(providers)} AI companies.</p>
+        {logo_strip(sorted(providers), info=_provider_strip_info())}
+    </div>
+    """)
 
-    # 3 Plain-English User Journeys
-    st.markdown("#### Guided Paths Across NEXUS AI")
-    j1, j2, j3 = st.columns(3)
+    # Guided paths (Three steps first)
+    render_html("""
+    <div class="nx-section">
+        <div class="nx-section-title">Three steps to the right model.</div>
+        <p class="nx-section-sub">Describe your goal, compare the shortlist, then check what it will cost.</p>
+    </div>
+    """)
+    with st.container(key="nxeq_steps"):
+        j1, j2, j3 = st.columns(3)
     with j1:
         render_html("""
-        <div class="nexus-onboard-card nexus-accent-0" style="min-height: 126px;">
-            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">1. Describe or Filter Your Goal</div>
+        <div class="nexus-onboard-card nx-eq-card" style="min-height: 140px;">
+            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">1. Describe or filter your goal</div>
             <div class="nexus-onboard-card-desc">
                 Use plain English or manual controls for Coding, Writing, Research, Math, Support, or Images — with strengths, limits, and budget fit.
             </div>
         </div>
         """)
-        if st.button("Open Find a Model", key="home_card_matcher_btn", use_container_width=True):
+        if st.button("Step 1: Find a Model →", key="home_card_matcher_btn", use_container_width=True):
             st.switch_page(nav_pages["matcher"])
     with j2:
         render_html("""
-        <div class="nexus-onboard-card nexus-accent-1" style="min-height: 126px;">
-            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">2. Compare Models Side-by-Side</div>
+        <div class="nexus-onboard-card nx-eq-card" style="min-height: 140px;">
+            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">2. Compare side-by-side</div>
             <div class="nexus-onboard-card-desc">
                 Put 2 to 4 AI models next to each other to check cost differences, reading memory, limitations, and benchmark scores.
             </div>
         </div>
         """)
-        if st.button("Open Compare", key="home_card_compare_btn", use_container_width=True):
+        if st.button("Step 2: Open Compare →", key="home_card_compare_btn", use_container_width=True):
             st.switch_page(nav_pages["compare"])
     with j3:
         render_html("""
-        <div class="nexus-onboard-card nexus-accent-4" style="min-height: 126px;">
-            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">3. Estimate Your Monthly Cost</div>
+        <div class="nexus-onboard-card nx-eq-card" style="min-height: 140px;">
+            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">3. Estimate your monthly cost</div>
             <div class="nexus-onboard-card-desc">
                 Pick a preset (1,000 or 10,000 messages/mo) or enter custom usage to preview your per-request and monthly bill.
             </div>
         </div>
         """)
-        if st.button("Open Cost Calculator", key="home_card_calc_btn", use_container_width=True):
+        if st.button("Step 3: Cost Calculator →", key="home_card_calc_btn", use_container_width=True):
             st.switch_page(nav_pages["calculator"])
 
+    # Popular matchups second (one click opens Compare with both models selected)
+    _render_popular_matchups(all_models, key_prefix="home")
+
+    st.markdown("<div class='nx-spacer'></div>", unsafe_allow_html=True)
     st.write("")
-    with st.expander("New to AI? Simple 30-Second Guide to Key Terms", expanded=False):
+    with st.expander("New to AI? A 30-second glossary", expanded=False):
         g1, g2 = st.columns(2)
         with g1:
             st.markdown(
@@ -3552,6 +4306,7 @@ def page_home():
                 "**What is API Pricing?**\n"
                 "Instead of a fixed monthly subscription, API pricing charges only for the text you actually process per 1 million tokens."
             )
+    _render_brand_footer()
 
 
 # ==============================================================================
@@ -3560,33 +4315,209 @@ def page_home():
 def page_account():
     render_header(
         "account",
-        "My Account",
-        "Manage your sign-in session, update your profile, or open the Admin Panel.",
-        show_currency=False
+        "My Profile",
+        "Your account overview, recent activity, and shortcuts to profile settings.",
+        show_currency=False,
     )
 
-    if is_logged_in():
-        st.success(f"Signed in as **@{st.session_state.auth_user}** (`{st.session_state.auth_role.upper()}`)")
-        c1, c2, c3 = st.columns(3)
-        c1.metric("User ID", st.session_state.auth_user_id or "—")
-        c2.metric("Username", st.session_state.auth_user)
-        c3.metric("Role", st.session_state.auth_role.upper())
-
-        st.write("")
-        b1, b2, b3, _ = st.columns([1.5, 1.5, 1.5, 2])
-        with b1:
-            if st.button("Sign Out", type="primary", use_container_width=True):
-                _clear_auth_session()
-                st.rerun()
-        with b2:
-            if st.button("My Profile & Settings", use_container_width=True):
-                st.switch_page(nav_pages["settings"])
-        with b3:
-            if is_admin() and st.button("Open Admin Panel", use_container_width=True):
-                st.switch_page(nav_pages["admin"])
+    if not is_logged_in():
+        page_welcome()
         return
 
-    page_welcome()
+    uname = st.session_state.auth_user
+    uid = st.session_state.auth_user_id
+    role_label = "Administrator" if is_admin() else "Member"
+    role_badge = "ADMIN" if is_admin() else "MEMBER"
+    created_at = auth.get_user_created_at(uid) if uid else ""
+    member_since = f" · Member since {html.escape(created_at)}" if created_at else ""
+
+    render_html(f"""
+    <div class="nexus-profile-hero">
+        <div class="nexus-avatar">{html.escape(_initials(uname))}</div>
+        <div style="min-width: 0; flex: 1;">
+            <div style="font-size: 1.5rem; font-weight: 750; color: #F1F5F9; letter-spacing: -0.02em;">
+                @{html.escape(str(uname))}
+            </div>
+            <div style="font-size: 0.84rem; color: #A9B4C7; margin-top: 2px;">
+                {role_label} · User ID {html.escape(str(uid or '—'))}{member_since}
+            </div>
+        </div>
+        <span class="nexus-badge badge-lime" style="font-size: 0.70rem; padding: 4px 10px;">{role_badge}</span>
+    </div>
+    """)
+
+    # Real account activity counts (no fabricated records)
+    recent_raw = data.get_recent_views(st.session_state.session_id)
+    seen, recent_ids = set(), []
+    for item in recent_raw:
+        vid = _as_int(item.get("version_id") if isinstance(item, dict) else item)
+        if vid and vid not in seen:
+            seen.add(vid)
+            recent_ids.append(vid)
+
+    selection = data.get_model_selection_list()
+    by_id = {_as_int(m.get("version_id")): m for m in selection}
+    compare_ids = [_as_int(v) for v in (st.session_state.compare_list or []) if _as_int(v) in by_id]
+
+    try:
+        my_reviews = auth.get_user_reviews(uname) or []
+    except Exception:
+        my_reviews = []
+    try:
+        my_incidents = auth.get_user_incidents(uname) or []
+    except Exception:
+        my_incidents = []
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Recently Viewed", len(recent_ids))
+    m2.metric("In Compare List", len(compare_ids))
+    m3.metric("Reviews Submitted", len(my_reviews))
+    m4.metric("Incidents Reported", len(my_incidents))
+
+    st.write("")
+    act_col, side_col = st.columns([1.6, 1.0])
+
+    with act_col:
+        st.markdown("#### Recent Activity")
+        if recent_ids:
+            for vid in recent_ids[:5]:
+                item = by_id.get(vid, {})
+                name = str(item.get("version_name") or "Model")
+                provider = str(item.get("provider_name") or "AI provider")
+                rc1, rc2 = st.columns([3.2, 1.8])
+                with rc1:
+                    render_html(f"""
+                    <div class="nexus-activity-card">
+                        {provider_logo_html(provider, 22)}
+                        <div style="min-width: 0;">
+                            <div class="nexus-activity-name">{html.escape(name)}</div>
+                            <div class="nexus-activity-meta">{html.escape(provider)}</div>
+                        </div>
+                    </div>
+                    """)
+                with rc2:
+                    if st.button("Open", key=f"account_recent_{vid}", use_container_width=True):
+                        st.session_state.selected_models = vid
+                        st.switch_page(nav_pages["profile"])
+        else:
+            render_html(
+                '<div class="nexus-empty-state">No recently viewed models yet. '
+                "Open a model profile to start building your activity history.</div>"
+            )
+
+        if my_reviews:
+            with st.expander(f"Reviews you submitted ({len(my_reviews)})", expanded=False):
+                df_rev = pd.DataFrame(my_reviews)
+                df_rev["is_approved"] = df_rev["is_approved"].apply(
+                    lambda x: "Approved" if x else "Pending"
+                )
+                df_rev = df_rev.rename(columns={
+                    "version_name": "Model", "rating": "Rating", "title": "Title",
+                    "review_text": "Review", "is_approved": "Status", "created_at": "Date",
+                })
+                st.dataframe(
+                    df_rev[["Model", "Rating", "Title", "Status", "Date"]],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+
+    with side_col:
+        st.markdown("#### Account")
+        render_html(f"""
+        <div class="nexus-activity-card" style="align-items: flex-start;">
+            <div style="font-size: 0.82rem; color: #A9B4C7; line-height: 1.55;">
+                <div><strong style="color:#F1F5F9;">Status:</strong> Signed in</div>
+                <div><strong style="color:#F1F5F9;">Role:</strong> {role_label}</div>
+                <div><strong style="color:#F1F5F9;">Session:</strong> {html.escape(str(st.session_state.session_id)[:22])}…</div>
+            </div>
+        </div>
+        """)
+        if st.button("Edit Profile & Settings", icon=":material/manage_accounts:", use_container_width=True):
+            st.switch_page(nav_pages["settings"])
+        if is_admin() and st.button("Open Admin Panel", icon=":material/admin_panel_settings:", use_container_width=True):
+            st.switch_page(nav_pages["admin"])
+        if st.button("Sign Out", icon=":material/logout:", type="primary", use_container_width=True):
+            _clear_auth_session()
+            st.rerun()
+
+        st.markdown("#### Comparison List")
+        if compare_ids:
+            for vid in compare_ids[:4]:
+                item = by_id.get(vid, {})
+                render_html(f"""
+                <div class="nexus-activity-card">
+                    {provider_logo_html(str(item.get('provider_name') or 'AI provider'), 20)}
+                    <div style="min-width: 0;">
+                        <div class="nexus-activity-name">{html.escape(str(item.get('version_name') or 'Model'))}</div>
+                        <div class="nexus-activity-meta">{html.escape(str(item.get('provider_name') or 'AI provider'))}</div>
+                    </div>
+                </div>
+                """)
+            if st.button("Open Comparison", icon=":material/compare_arrows:", use_container_width=True):
+                st.switch_page(nav_pages["compare"])
+        else:
+            render_html(
+                '<div class="nexus-empty-state">No models queued for comparison yet.</div>'
+            )
+
+
+# ==============================================================================
+# HELP & DOCUMENTATION
+# ==============================================================================
+def _render_help_content():
+    """Shared help content, used by the dedicated page and the Settings tab."""
+    render_html("""
+    <div class="nexus-onboard-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+        <div class="nexus-onboard-card nexus-accent-0">
+            <div class="nexus-onboard-card-title">Discover a model</div>
+            <div class="nexus-onboard-card-desc">Describe your task, budget, and usage in plain English on Home or Find a Model.</div>
+        </div>
+        <div class="nexus-onboard-card nexus-accent-1">
+            <div class="nexus-onboard-card-title">Compare &amp; estimate</div>
+            <div class="nexus-onboard-card-desc">Use Compare for side-by-side specs and Cost Calculator for monthly and yearly spend.</div>
+        </div>
+        <div class="nexus-onboard-card nexus-accent-4">
+            <div class="nexus-onboard-card-title">Check reliability</div>
+            <div class="nexus-onboard-card-desc">Reviews &amp; Incidents shows community ratings and known issues before you commit.</div>
+        </div>
+    </div>
+    """)
+
+    with st.expander("How does natural-language discovery work?", expanded=True):
+        st.markdown(
+            "NEXUS AI reads your sentence and extracts a task category, budget, context requirement, "
+            "capabilities, and usage assumptions. Those become editable filters, then the registry is "
+            "searched against real model, pricing, and benchmark data. If a detail is missing, the "
+            "interpreter shows the assumption it made instead of hiding it."
+        )
+
+    with st.expander("How are prices and token estimates calculated?", expanded=False):
+        st.markdown(
+            "Prices are stored in USD per 1 million tokens and converted to your chosen billing currency "
+            "using live exchange rates when available. **1M tokens is roughly 750,000 words.** "
+            "The Cost Calculator multiplies your daily requests by average input/output tokens, then by the "
+            "model's per-token price to estimate monthly and yearly spend."
+        )
+
+    with st.expander("What do the benchmark scores mean?", expanded=False):
+        st.markdown(
+            "Benchmarks are standardized evaluations for general knowledge, coding, math, and reasoning. "
+            "Scores marked **Official** come from public leaderboards (SWE-bench, LMArena, EvalPlus, Epoch AI). "
+            "Scores marked **Seeded Sample** are baseline reference values and are labelled as such — "
+            "they are never presented as official results."
+        )
+
+    with st.expander("Where does the data come from?", expanded=False):
+        st.markdown(
+            "Model specifications and pricing are synced from public AI provider feeds and verified leaderboards. "
+            "Community reviews and incident reports are submitted by registered users and reviewed before publishing."
+        )
+
+    with st.expander("Accounts, exports, and privacy", expanded=False):
+        st.markdown(
+            "An account unlocks personalized model discovery, saved comparisons, CSV/JSON exports, and community reviews. "
+            "Your account credentials and personal activity are private and never shared with other users."
+        )
 
 
 # ==============================================================================
@@ -3851,7 +4782,7 @@ def page_admin():
                     .encode(
                         x=alt.X("Searches:Q", title=""),
                         y=alt.Y("Keyword:N", sort="-x", title=""),
-                        color=alt.value("#38BDF8"),
+                        color=alt.value("#0071e3"),
                         tooltip=["Keyword", "Searches"],
                     )
                     .properties(height=350)
@@ -3871,7 +4802,7 @@ def page_admin():
                     .encode(
                         x=alt.X("comparisons:Q", title=""),
                         y=alt.Y("Pair:N", sort="-x", title=""),
-                        color=alt.value("#38BDF8"),
+                        color=alt.value("#0071e3"),
                         tooltip=["Pair", "comparisons"],
                     )
                     .properties(height=350)
@@ -3889,7 +4820,7 @@ def page_admin():
             df_vol = df_vol.sort_values("Day")
             chart_vol = (
                 alt.Chart(df_vol)
-                .mark_line(point=True, strokeWidth=2, color="#22D3EE")
+                .mark_line(point=True, strokeWidth=2, color="var(--nx-accent)")
                 .encode(
                     x=alt.X("Day:T", title="Date"),
                     y=alt.Y("Searches:Q", title="Searches"),
@@ -3915,9 +4846,9 @@ def page_admin():
 def page_profile_settings():
     render_header(
         "settings",
-        "My Profile & Settings",
-        "Update your email address, change your password, and view your submitted reviews and incident reports.",
-        show_currency=False
+        "Settings & Help",
+        "Manage your profile, security, and activity, or read plain-English help about the platform.",
+        show_currency=False,
     )
 
     if not is_logged_in():
@@ -3932,7 +4863,9 @@ def page_profile_settings():
 
     st.success(f"Signed in as **@{uname}** (`{role.upper()}`)")
 
-    tab_profile, tab_password, tab_activity = st.tabs(["My Profile", "Change Password", "My Activity"])
+    tab_profile, tab_password, tab_preferences, tab_activity, tab_help = st.tabs(
+        ["My Profile", "Change Password", "Preferences", "My Activity", "Help & Documentation"]
+    )
 
     with tab_profile:
         st.markdown("#### Profile Information")
@@ -3964,6 +4897,28 @@ def page_profile_settings():
                     else:
                         st.error(msg)
 
+    with tab_preferences:
+        st.markdown("#### Preferences")
+        st.markdown("**Billing currency**")
+        curr_keys = data.get_available_currencies()
+        curr_idx = curr_keys.index(st.session_state.currency) if st.session_state.currency in curr_keys else 0
+        pref_currency = st.selectbox(
+            "Display prices in:",
+            curr_keys,
+            index=curr_idx,
+            key=f"settings_currency_{st.session_state.currency}",
+            help="Applies to model prices, cost estimates, comparisons, and analytics across the whole app.",
+        )
+        if pref_currency != st.session_state.currency:
+            st.session_state.currency = pref_currency
+            st.rerun()
+        pref_meta = data.get_currency_info(st.session_state.currency)
+        if pref_meta["code"] != "USD":
+            rate_tag = "Live rate" if pref_meta.get("is_live") else "Fallback rate"
+            st.caption(f"{rate_tag}: 1 USD = {pref_meta['rate']:.2f} {pref_meta['code']}")
+        else:
+            st.caption("Prices are stored in USD and converted to your selected currency in real time.")
+
     with tab_activity:
         st.markdown(f"#### Reviews Submitted by @{uname}")
         my_reviews = auth.get_user_reviews(uname)
@@ -3991,6 +4946,9 @@ def page_profile_settings():
             _render_export_bar(df_inc[["Model", "Type", "Severity", "Description", "Status", "Date"]], "nexus_my_incidents", "settings_inc_export")
         else:
             st.info("You haven't reported any incidents yet.")
+
+    with tab_help:
+        _render_help_content()
 
 
 # ==============================================================================
@@ -4020,46 +4978,54 @@ def page_calculator():
     )
 
     # ---- Scenario Presets ----
-    st.markdown("#### Usage Parameters")
-    st.selectbox(
-        "Quick Usage Scenario (Optional):",
-        ["Custom", "1,000 req/mo (~33/day)", "10,000 req/mo (~333/day)", "100,000 req/mo (~3,333/day)"],
+    st.markdown("#### 1. Choose Your Usage")
+    sel_preset = st.selectbox(
+        "Quick Usage Scenario:",
+        ["1,000 req/mo (~33/day)", "10,000 req/mo (~333/day)", "100,000 req/mo (~3,333/day)", "Custom"],
+        index=1,
         key="calc_preset_sel",
         on_change=_apply_calc_preset,
-        help="Pick a common monthly traffic tier to prefill realistic daily request & token counts.",
+        help="Pick a common monthly traffic tier — or select Custom to enter your exact daily messages and length.",
     )
+    if "calc_daily_requests" not in st.session_state:
+        _apply_calc_preset()
+    # Seed widget defaults via session state only (avoids "default + session state" warning).
+    st.session_state.setdefault("calc_daily_requests", 333)
+    st.session_state.setdefault("calc_avg_in_tokens", 500)
+    st.session_state.setdefault("calc_avg_out_tokens", 200)
 
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        daily_requests = st.number_input(
-            "Daily Requests",
-            min_value=1, max_value=10_000_000, value=1_000, step=100,
-            key="calc_daily_requests",
-            help="How many API calls you expect per day (monthly total = Daily Requests × 30)"
-        )
-    with c2:
-        avg_input_tokens = st.number_input(
-            "Avg Input Tokens / Request",
-            min_value=10, max_value=200_000, value=500, step=100,
-            key="calc_avg_in_tokens",
-            help="Average prompt length in tokens (~1.3 tokens per English word)"
-        )
-    with c3:
-        avg_output_tokens = st.number_input(
-            "Avg Output Tokens / Request",
-            min_value=10, max_value=50_000, value=200, step=50,
-            key="calc_avg_out_tokens",
-            help="Average response length in tokens"
-        )
+    with st.expander("Fine-tune daily messages & message length (optional)", expanded=(sel_preset == "Custom")):
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            daily_requests = st.number_input(
+                "Messages per day",
+                min_value=1, max_value=10_000_000, step=50,
+                key="calc_daily_requests",
+                help="How many API calls or messages you expect per day (monthly total = Daily × 30)"
+            )
+        with c2:
+            avg_input_tokens = st.number_input(
+                "Avg Input Tokens / Message",
+                min_value=10, max_value=200_000, step=100,
+                key="calc_avg_in_tokens",
+                help="Average text you send per message (~750 words per 1,000 tokens)"
+            )
+        with c3:
+            avg_output_tokens = st.number_input(
+                "Avg Output Tokens / Message",
+                min_value=10, max_value=50_000, step=50,
+                key="calc_avg_out_tokens",
+                help="Average reply length generated per message"
+            )
 
-    f1, f2, f3 = st.columns([2, 2.5, 1.3])
+    f1, f2, f3 = st.columns([2.0, 2.5, 1.7])
     with f1:
         all_providers, _, _ = data.get_filter_options()
         sel_provider = st.selectbox("Filter by Provider (optional):", ["All"] + all_providers, help="Narrow cost estimates to one AI company (or view all providers).", key="calc_provider_sel")
     with f3:
         st.write("")
         st.write("")
-        free_only = st.checkbox("Show Free Models Only", value=False, help="Show only models with zero token cost.", key="calc_free_toggle")
+        free_only = st.checkbox("Free models only", value=False, help="Show only models with zero token cost.", key="calc_free_toggle")
 
     # ---- Calculation (delegated to backend data_layer) ----
     calc_currency = st.session_state.get("currency", "USD ($)")
@@ -4088,6 +5054,7 @@ def page_calculator():
     st.divider()
 
     if not rows:
+        render_html(empty_state_html("Nothing here yet."))
         st.info("No models match the selected filters.")
         return
 
@@ -4098,11 +5065,22 @@ def page_calculator():
     cheapest = rows[0]
     most_exp = rows[-1]
     free_count = sum(1 for r in rows if r["_is_free"])
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Cheapest / Month", cheapest["Monthly Cost"], delta=cheapest["Model"], delta_color="off")
-    k2.metric("Most Expensive / Month", most_exp["Monthly Cost"], delta=most_exp["Model"], delta_color="off")
-    k3.metric("Free Models", free_count)
-    k4.metric("Total Models Compared", len(rows))
+    summary_cards = [
+        ("Cheapest / month", cheapest["Monthly Cost"], cheapest["Model"]),
+        ("Highest / month", most_exp["Monthly Cost"], most_exp["Model"]),
+        ("Free models", str(free_count), "Zero token cost"),
+        ("Models compared", str(len(rows)), "Matching current filters"),
+    ]
+    k_cols = st.columns(4)
+    for idx, (col, (label, value, subtext)) in enumerate(zip(k_cols, summary_cards)):
+        with col:
+            render_html(f"""
+            <div class="nexus-kpi-card nexus-accent-{idx % 6}" style="min-height: 118px;">
+                <div class="nexus-kpi-label">{html.escape(label)}</div>
+                <div class="nexus-kpi-val" style="font-size: 1.55rem; line-height: 1.2;">{html.escape(str(value))}</div>
+                <div style="font-size: 0.72rem; color: #8A98AC; margin-top: 6px; line-height: 1.35;">{html.escape(str(subtext))}</div>
+            </div>
+            """)
 
     # ---- Bar Chart ----
     chart_rows = rows[:25]  # top 25 cheapest
@@ -4120,8 +5098,8 @@ def page_calculator():
             ),
             color=alt.condition(
                 alt.datum["_is_free"] == True,
-                alt.value("#2DD4BF"),
-                alt.value("#38BDF8"),
+                alt.value("#1a7f37"),
+                alt.value("#0071e3"),
             ),
             tooltip=["Model", "Provider", "Cost / Request", "Input Cost / mo", "Output Cost / mo", "Monthly Cost", "Yearly Cost"],
         )
@@ -4170,37 +5148,36 @@ if not is_logged_in():
 else:
     nav_pages = {
         "home": st.Page(page_home, title="Home", icon=":material/home:", default=True),
-        "matcher": st.Page(page_matcher, title="Find a Model", icon=":material/tune:"),
+        "matcher": st.Page(page_matcher, title="Find a Model", icon=":material/search:"),
         "directory": st.Page(page_directory, title="Explore Models", icon=":material/view_list:"),
-        "compare": st.Page(page_compare, title="Compare", icon=":material/compare_arrows:"),
+        "compare": st.Page(page_compare, title="Compare Models", icon=":material/compare_arrows:"),
         "calculator": st.Page(page_calculator, title="Cost Calculator", icon=":material/calculate:"),
-        "reviews": st.Page(page_reviews, title="Reviews & Incidents", icon=":material/rate_review:"),
         "profile": st.Page(page_profile, title="Model Details", icon=":material/psychology:"),
+        "reviews": st.Page(page_reviews, title="Reviews & Incidents", icon=":material/rate_review:"),
         "leaderboard": st.Page(page_leaderboard, title="Leaderboards", icon=":material/leaderboard:"),
         "analytics": st.Page(page_analytics, title="Analytics & Reports", icon=":material/analytics:"),
-        "account": st.Page(page_account, title=f"@{st.session_state.auth_user} · Account", icon=":material/person:"),
+        "account": st.Page(page_account, title="Account", icon=":material/person:"),
         "settings": st.Page(page_profile_settings, title="Profile & Settings", icon=":material/manage_accounts:"),
     }
 
-    insights_pages = [nav_pages["profile"], nav_pages["leaderboard"], nav_pages["analytics"]]
     account_pages = [nav_pages["account"], nav_pages["settings"]]
 
     if is_admin():
         nav_pages["admin"] = st.Page(page_admin, title="Admin Panel", icon=":material/admin_panel_settings:")
         account_pages.append(nav_pages["admin"])
 
+    # Grouped sidebar navigation (every page kept; grouped by job-to-be-done)
     nav_sections = {
-        "": [
-            nav_pages["home"],
-            nav_pages["matcher"],
-            nav_pages["directory"],
-            nav_pages["compare"],
-            nav_pages["calculator"],
-            nav_pages["reviews"],
-        ],
-        "More Insights": insights_pages,
+        "Discover": [nav_pages["home"], nav_pages["matcher"], nav_pages["directory"]],
+        "Compare": [nav_pages["compare"], nav_pages["calculator"]],
+        "Insights": [nav_pages["leaderboard"], nav_pages["analytics"], nav_pages["profile"]],
+        "Community": [nav_pages["reviews"]],
         "Account": account_pages,
     }
 
-    pg = st.navigation(nav_sections, position="top")
+    st.logo(BRAND_MARK_PATH, size="large", icon_image=BRAND_MARK_PATH)
+    pg = st.navigation(nav_sections, position="sidebar", expanded=True)
+    with st.sidebar:
+        render_theme_control("sidebar")
+    render_recent_history_sidebar()
     pg.run()

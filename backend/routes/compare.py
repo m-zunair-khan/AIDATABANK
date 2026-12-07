@@ -54,7 +54,12 @@ def compare_models(
         FROM model_versions mv
         JOIN model_families mf ON mv.family_id = mf.family_id
         JOIN providers p ON mf.provider_id = p.provider_id
-        LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+        LEFT JOIN pricing_history ph ON ph.version_id = mv.version_id
+            AND ph.effective_date = (
+                SELECT MAX(ph2.effective_date)
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+            )
         WHERE mv.version_id IN ({placeholders})
     """, tuple(version_ids))
 
@@ -153,4 +158,6 @@ def discover_models_endpoint(reqs: InterpretedRequirements):
         daily_requests=reqs.expected_daily_requests,
         avg_input_tokens=reqs.avg_input_tokens,
         avg_output_tokens=reqs.avg_output_tokens,
+        search_keywords=reqs.search_keywords,
+        suggested_model_names=getattr(reqs, "suggested_model_names", []),
     )

@@ -16,6 +16,7 @@ Required API contract:
 """
 
 from typing import List, Dict, Any, Tuple, Optional
+import re
 import time
 import requests
 import numpy as np
@@ -1014,6 +1015,7 @@ def get_recommendations(
             "Use Case Note": uc_note,
             "Match Reason": " · ".join(reasons),
             "Is Free": bool(in_conv == 0 and out_conv == 0),
+            "Has Free Tier": bool(cat.get("has_free_tier") or (in_conv == 0 and out_conv == 0)),
         })
 
     # Sort candidates by suitability score DESC, then cost ASC
@@ -1038,6 +1040,8 @@ def discover_models(
     daily_requests: int = 100,
     avg_input_tokens: int = 1500,
     avg_output_tokens: int = 500,
+    search_keywords: Optional[List[str]] = None,
+    suggested_model_names: Optional[List[str]] = None,
     limit: int = 5,
 ) -> Dict[str, Any]:
     """
@@ -1057,14 +1061,15 @@ def discover_models(
         req_caps.append("Reasoning")
 
     # Determine budget cap per 1M tokens for the SQL stored procedure query
-    if max_price_per_1m is not None:
+    is_free_search = (monthly_budget is not None and monthly_budget <= 0) or ("Free Only" in req_caps)
+    if max_price_per_1m is not None and not is_free_search:
         proc_budget = float(max_price_per_1m)
+    elif is_free_search:
+        # Allow free-tier (paid after quota) models to be fetched too; filtered cleanly below
+        proc_budget = float(round(50.0 * rate, 2))
     elif monthly_budget is not None:
-        if monthly_budget <= 0:
-            proc_budget = 0.0
-        else:
-            eff_w = max(est_in_m + 2.5 * est_out_m, 0.5)
-            proc_budget = round(min(max(monthly_budget / eff_w, 0.5), 50.0 * rate), 2)
+        eff_w = max(est_in_m + 2.5 * est_out_m, 0.5)
+        proc_budget = round(min(max(monthly_budget / eff_w, 0.5), 50.0 * rate), 2)
     else:
         proc_budget = float(round(25.0 * rate, 2))
 
@@ -1080,17 +1085,103 @@ def discover_models(
     )
 
     # Filter strictly against monthly budget ceiling if user set an explicit monthly budget
-    if monthly_budget is not None:
+    if is_free_search:
+        tight = [
+            c for c in candidates
+            if c.get("Is Free") or c.get("Has Free Tier") or float(c.get("Estimated Monthly Cost") or 0.0) <= 0.0
+        ]
+        if tight:
+            candidates = tight
+        else:
+            candidates = []
+    elif monthly_budget is not None:
         tight = [c for c in candidates if float(c.get("Estimated Monthly Cost") or 0.0) <= float(monthly_budget)]
         if tight:
             candidates = tight
-        elif monthly_budget > 0:
-            # Keep closest candidates transparently tagged fits_budget=False
+        else:
             for c in candidates:
                 c["fits_budget"] = False
 
-    # Load verified incidents & coding benchmarks for factual advantages/limitations
-    all_cat = {m.get("version_id"): m for m in (BackendService.get_all_models_for_catalog() or [])}
+    # Catalog fallback when strict use_case + free/budget leaves 0 candidates (e.g. free study models)
+    all_cat_list = BackendService.get_all_models_for_catalog() or []
+    all_cat = {m.get("version_id"): m for m in all_cat_list}
+    if not candidates:
+        top_bench_map = BackendService.get_top_benchmarks_map()
+        for cat in all_cat_list:
+            vid = cat.get("version_id")
+            in_usd = float(cat.get("input_price_per_1m_tokens") or 0.0)
+            out_usd = float(cat.get("output_price_per_1m_tokens") or 0.0)
+            is_f = bool(cat.get("is_free") or (in_usd == 0.0 and out_usd == 0.0))
+            has_ft = bool(cat.get("has_free_tier") or is_f)
+            if is_free_search and not (is_f or has_ft):
+                continue
+            ctx_len = int(cat.get("context_length") or 0)
+            if min_context_tokens and ctx_len < int(min_context_tokens):
+                continue
+            caps = []
+            if cat.get("supports_tool_use"):
+                caps.append("Tool Calling")
+            if cat.get("supports_reasoning"):
+                caps.append("Reasoning")
+            if "image" in str(cat.get("input_modalities") or "").lower():
+                caps.append("Vision")
+            if "image" in str(cat.get("output_modalities") or "").lower():
+                caps.append("Image Gen")
+            if is_f or has_ft:
+                caps.append("Free")
+            if "Tool Calling" in req_caps and "Tool Calling" not in caps:
+                continue
+            if "Reasoning" in req_caps and "Reasoning" not in caps:
+                continue
+            if "Vision" in req_caps and "Vision" not in caps:
+                continue
+            if "Image Gen" in req_caps and "Image Gen" not in caps:
+                continue
+            in_conv = round(in_usd * rate, 3)
+            out_conv = round(out_usd * rate, 3)
+            est_mo = round((est_in_m * in_conv) + (est_out_m * out_conv), 2)
+            if monthly_budget is not None and monthly_budget > 0 and est_mo > float(monthly_budget):
+                continue
+            tb = top_bench_map.get(vid)
+            if tb:
+                max_s = tb["max_score"]
+                score_fmt = f"{tb['score']:.0f}" if max_s > 100 else f"{tb['score']:.1f}"
+                top_bench_str = f"{tb['benchmark_name']}: {score_fmt} / {max_s:.0f}"
+                bench_official = bool(tb["is_official"])
+                bench_prov = "Official" if bench_official else "Seeded Sample"
+            else:
+                top_bench_str = "Not benchmarked yet"
+                bench_official = False
+                bench_prov = "Unavailable"
+            avg_r = float(cat.get("avg_rating") or 0.0)
+            suit = 0.85 if is_f else 0.78
+            if ctx_len >= 128_000:
+                suit = min(0.95, suit + 0.05)
+            reason_parts = [
+                "100% free model in registry" if is_f else "free tier available (paid after quota)",
+                f"{format_context(ctx_len)} reading window" if ctx_len > 0 else "general context",
+            ]
+            candidates.append({
+                "version_id": vid,
+                "Model": cat.get("version_name"),
+                "Provider": cat.get("provider_name"),
+                "Input / 1M": in_conv,
+                "Output / 1M": out_conv,
+                "Estimated Monthly Cost": est_mo,
+                "Context": ctx_len,
+                "Suitability Score": suit,
+                "Capabilities": caps,
+                "Avg Rating": round(avg_r, 2) if avg_r > 0 else None,
+                "Top Benchmark": top_bench_str,
+                "Benchmark Official": bench_official,
+                "Benchmark Provenance": bench_prov,
+                "Use Case Note": "",
+                "Match Reason": " · ".join(reason_parts),
+                "Is Free": is_f,
+                "Has Free Tier": has_ft,
+            })
+
+    # Load verified incidents & cross-check any Gemini-suggested model names against our real DB
     incidents_raw = BackendService.get_all_recent_incidents(limit=200) or []
     inc_by_model: Dict[str, int] = {}
     for inc in incidents_raw:
@@ -1098,12 +1189,96 @@ def discover_models(
         if vn:
             inc_by_model[vn] = inc_by_model.get(vn, 0) + 1
 
+    suggested_vids: set = set()
+    not_in_db_models: List[str] = []
+    if suggested_model_names:
+        top_bench_map_s = BackendService.get_top_benchmarks_map()
+        existing_vids = {c.get("version_id") for c in candidates}
+        for raw_name in suggested_model_names:
+            q_norm = re.sub(r"[^a-z0-9]+", " ", str(raw_name).lower()).strip()
+            if not q_norm:
+                continue
+            matched_cat = None
+            for cat in all_cat_list:
+                vn_norm = re.sub(r"[^a-z0-9]+", " ", str(cat.get("version_name") or "").lower()).strip()
+                ext_norm = re.sub(r"[^a-z0-9]+", " ", str(cat.get("external_id") or "").lower()).strip()
+                if q_norm == vn_norm or q_norm == ext_norm or (len(q_norm) >= 4 and (q_norm in vn_norm or vn_norm in q_norm)):
+                    matched_cat = cat
+                    break
+            if not matched_cat:
+                not_in_db_models.append(str(raw_name))
+                continue
+            m_vid = matched_cat.get("version_id")
+            suggested_vids.add(m_vid)
+            if m_vid not in existing_vids:
+                in_usd = float(matched_cat.get("input_price_per_1m_tokens") or 0.0)
+                out_usd = float(matched_cat.get("output_price_per_1m_tokens") or 0.0)
+                is_f = bool(matched_cat.get("is_free") or (in_usd == 0.0 and out_usd == 0.0))
+                has_ft = bool(matched_cat.get("has_free_tier") or is_f)
+                if is_free_search and not (is_f or has_ft):
+                    continue
+                ctx_len = int(matched_cat.get("context_length") or 0)
+                in_conv = round(in_usd * rate, 3)
+                out_conv = round(out_usd * rate, 3)
+                est_mo = round((est_in_m * in_conv) + (est_out_m * out_conv), 2)
+                caps_m = []
+                if matched_cat.get("supports_tool_use"):
+                    caps_m.append("Tool Calling")
+                if matched_cat.get("supports_reasoning"):
+                    caps_m.append("Reasoning")
+                if "image" in str(matched_cat.get("input_modalities") or "").lower():
+                    caps_m.append("Vision")
+                if "image" in str(matched_cat.get("output_modalities") or "").lower():
+                    caps_m.append("Image Gen")
+                if is_f or has_ft:
+                    caps_m.append("Free")
+                tb = top_bench_map_s.get(m_vid)
+                if tb:
+                    max_s = tb["max_score"]
+                    score_fmt = f"{tb['score']:.0f}" if max_s > 100 else f"{tb['score']:.1f}"
+                    top_bench_str = f"{tb['benchmark_name']}: {score_fmt} / {max_s:.0f}"
+                    bench_official = bool(tb["is_official"])
+                    bench_prov = "Official" if bench_official else "Seeded Sample"
+                else:
+                    top_bench_str = "Not benchmarked yet"
+                    bench_official = False
+                    bench_prov = "Unavailable"
+                avg_r = float(matched_cat.get("avg_rating") or 0.0)
+                candidates.append({
+                    "version_id": m_vid,
+                    "Model": matched_cat.get("version_name"),
+                    "Provider": matched_cat.get("provider_name"),
+                    "Input / 1M": in_conv,
+                    "Output / 1M": out_conv,
+                    "Estimated Monthly Cost": est_mo,
+                    "Context": ctx_len,
+                    "Suitability Score": 0.88,
+                    "Capabilities": caps_m,
+                    "Avg Rating": round(avg_r, 2) if avg_r > 0 else None,
+                    "Top Benchmark": top_bench_str,
+                    "Benchmark Official": bench_official,
+                    "Benchmark Provenance": bench_prov,
+                    "Use Case Note": "",
+                    "Match Reason": f"Matched from AI suggestion and verified in registry ({format_context(ctx_len)} reading window)",
+                    "Is Free": is_f,
+                    "Has Free Tier": has_ft,
+                })
+                existing_vids.add(m_vid)
+
+    kw_list = [str(k).strip().lower() for k in (search_keywords or []) if len(str(k).strip()) >= 3]
     enriched: List[Dict[str, Any]] = []
     for c in candidates:
         vid = c.get("version_id")
         cat = all_cat.get(vid, {})
         est_mo = float(c.get("Estimated Monthly Cost") or 0.0)
-        fits_budget = True if monthly_budget is None else (est_mo <= float(monthly_budget))
+        is_fully_free = bool(c.get("Is Free"))
+        has_free_tier = bool(c.get("Has Free Tier") or is_fully_free)
+        if monthly_budget is None:
+            fits_budget = True
+        elif monthly_budget <= 0:
+            fits_budget = is_fully_free or has_free_tier or est_mo <= 0.0
+        else:
+            fits_budget = est_mo <= float(monthly_budget)
         in_p = float(c.get("Input / 1M") or 0.0)
         out_p = float(c.get("Output / 1M") or 0.0)
         ctx = int(c.get("Context") or 0)
@@ -1114,10 +1289,21 @@ def discover_models(
         bench_str = c.get("Top Benchmark") or "Not benchmarked yet"
         inc_cnt = inc_by_model.get(str(c.get("Model") or ""), 0)
 
+        haystack = " ".join([
+            str(c.get("Model") or ""),
+            str(c.get("Provider") or ""),
+            str(cat.get("description") or ""),
+            str(c.get("Use Case Note") or ""),
+            " ".join(caps),
+        ]).lower()
+        kw_hits = sum(1 for kw in kw_list if kw in haystack)
+
         # Factual advantages
         advantages: List[str] = [f"{int(round(suit * 100))}% task fit for {intended_task}"]
-        if c.get("Is Free") or "Free" in caps:
-            advantages.append("Free tier available ($0 token fee)")
+        if is_fully_free:
+            advantages.append("100% free token pricing ($0/1M)")
+        elif has_free_tier:
+            advantages.append("Free tier available (paid rates apply after free quota)")
         elif monthly_budget is not None and fits_budget:
             advantages.append(f"Fits within your {sym}{monthly_budget:,.2f}/mo budget")
         if ctx >= 128_000:
@@ -1131,9 +1317,11 @@ def discover_models(
 
         # Factual limitations
         limitations: List[str] = []
-        if not fits_budget and monthly_budget is not None:
+        if has_free_tier and not is_fully_free:
+            limitations.append("Free up to provider limits; paid rates apply after quota")
+        elif not fits_budget and monthly_budget is not None:
             limitations.append(f"Estimated {sym}{est_mo:,.2f}/mo exceeds your {sym}{monthly_budget:,.2f} budget")
-        if not c.get("Is Free") and "Free" not in caps:
+        if not is_fully_free and not has_free_tier:
             limitations.append("Paid API pricing (no free tier)")
         if ctx > 0 and ctx < 64_000:
             limitations.append(f"Shorter {format_context(ctx)} reading window")
@@ -1151,25 +1339,27 @@ def discover_models(
         enriched.append({
             **c,
             "fits_budget": fits_budget,
+            "Has Free Tier": has_free_tier,
             "advantages": advantages[:4],
             "limitations": limitations[:4],
             "incident_count": inc_cnt,
+            "kw_hits": kw_hits + (2 if vid in suggested_vids else 0),
             "est_input_m": round(est_in_m, 2),
             "est_output_m": round(est_out_m, 2),
             "badge": "",
         })
 
-    # Re-rank strictly according to user priority
+    # Re-rank strictly according to user priority (100% Free before Free-Tier when lowest_cost, plus keyword relevance)
     if priority == "lowest_cost":
-        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, x["Estimated Monthly Cost"], -x["Suitability Score"]))
+        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, 0 if x["Is Free"] else 1, x["Estimated Monthly Cost"], -x["kw_hits"], -x["Suitability Score"]))
     elif priority == "long_context":
-        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -x["Context"], -x["Suitability Score"]))
+        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -x["kw_hits"], -x["Context"], -x["Suitability Score"]))
     elif priority in ("coding_performance", "best_quality"):
-        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -x["Suitability Score"], -(1 if x["Benchmark Official"] else 0), x["Estimated Monthly Cost"]))
+        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -x["kw_hits"], -x["Suitability Score"], -(1 if x["Benchmark Official"] else 0), x["Estimated Monthly Cost"]))
     elif priority == "reasoning":
-        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -(1 if "Reasoning" in x["Capabilities"] else 0), -x["Suitability Score"], x["Estimated Monthly Cost"]))
+        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -(1 if "Reasoning" in x["Capabilities"] else 0), -x["kw_hits"], -x["Suitability Score"], x["Estimated Monthly Cost"]))
     else:
-        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -x["Suitability Score"], x["Estimated Monthly Cost"]))
+        enriched.sort(key=lambda x: (0 if x["fits_budget"] else 1, -x["kw_hits"], -x["Suitability Score"], x["Estimated Monthly Cost"]))
 
     top_items = enriched[:max(1, min(int(limit), 10))]
 
@@ -1190,6 +1380,7 @@ def discover_models(
     return {
         "results": top_items,
         "total_candidates": len(enriched),
+        "not_in_db_models": not_in_db_models,
         "currency_symbol": sym,
         "est_input_m": round(est_in_m, 2),
         "est_output_m": round(est_out_m, 2),

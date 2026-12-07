@@ -50,9 +50,9 @@ BEGIN
     WHERE
         -- Name search (match version name, family name, or external id)
         (p_query IS NULL OR p_query = ''
-         OR mv.version_name LIKE CONCAT('%', p_query, '%')
-         OR mf.name         LIKE CONCAT('%', p_query, '%')
-         OR mv.external_id  LIKE CONCAT('%', p_query, '%'))
+         OR mv.version_name LIKE CONCAT('%', p_query, '%') COLLATE utf8mb4_unicode_ci
+         OR mf.name         LIKE CONCAT('%', p_query, '%') COLLATE utf8mb4_unicode_ci
+         OR mv.external_id  LIKE CONCAT('%', p_query, '%') COLLATE utf8mb4_unicode_ci)
         -- Free only filter
         AND (p_free_only IS NULL OR p_free_only = FALSE
              OR mv.is_free = TRUE
@@ -71,7 +71,7 @@ BEGIN
                  FROM model_capabilities mc
                  JOIN capabilities c ON mc.capability_id = c.capability_id
                  WHERE mc.version_id = mv.version_id
-                   AND c.name = p_capability
+                   AND c.name = p_capability COLLATE utf8mb4_unicode_ci
              ))
     ORDER BY mv.version_name;
 END //
@@ -260,7 +260,8 @@ BEGIN
         )
     WHERE
         mv.status = 'active'
-        AND uc.name = p_use_case
+        AND (uc.name = p_use_case COLLATE utf8mb4_unicode_ci
+             OR uc.name LIKE CONCAT('%', p_use_case, '%') COLLATE utf8mb4_unicode_ci)
         -- Budget filter
         AND (p_max_budget IS NULL
              OR mv.is_free = TRUE
@@ -291,7 +292,7 @@ BEGIN
     -- Resolve provider
     SELECT provider_id INTO v_provider_id
     FROM providers
-    WHERE name = p_provider_name
+    WHERE name = p_provider_name COLLATE utf8mb4_unicode_ci
     LIMIT 1;
 
     IF v_provider_id IS NULL THEN

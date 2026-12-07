@@ -37,8 +37,8 @@ def test_admin_stats():
     resp = client.get("/api/admin/stats")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["total_tables"] == 17
-    print(f"  [+] Grand total rows across 17 tables: {data['grand_total_rows']}")
+    assert data["total_tables"] == 19, f"expected 19 tables, got {data['total_tables']}"
+    print(f"  [+] Grand total rows across 19 tables: {data['grand_total_rows']}")
     assert data["grand_total_rows"] > 50
 
 
@@ -136,11 +136,16 @@ def test_review_moderation_queue():
     })
     assert sub_resp.status_code == 200
     assert "Queue (FIFO)" in sub_resp.json()["dsa_used"]
+    review_id = sub_resp.json()["review_id"]
 
     # Dequeue review
     next_resp = client.get("/api/reviews/moderation/next")
     assert next_resp.status_code == 200
     assert "review_to_moderate" in next_resp.json()
+
+    # Clean up the test record so the live moderation queue stays clean
+    cleanup = client.put(f"/api/reviews/moderation/{review_id}/reject")
+    assert cleanup.status_code == 200
     print("  [+] FIFO Queue enqueue and dequeue validated!")
 
 

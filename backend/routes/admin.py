@@ -2,7 +2,7 @@
 Admin & Architectural Diagnostic Routes.
 
 Provides:
-- Complete database metrics (17 table row counts)
+- Complete database metrics (19 table row counts: 17 core + users + user_sessions)
 - In-memory DSA metrics (Trie size, Cache entries, Heap/Queue depths)
 - Rebuilding in-memory data structures from live database
 - Formal educational summaries of all DBMS & DSA implementations
@@ -16,12 +16,13 @@ router = APIRouter(prefix="/api/admin", tags=["Admin & Diagnostics"])
 
 @router.get("/stats")
 def database_statistics():
-    """Count records across all 17 database tables."""
+    """Count records across all 19 application tables (17 core + users + sessions)."""
     tables = [
         "providers", "model_families", "model_versions", "pricing_history",
         "capabilities", "model_capabilities", "benchmarks", "benchmark_scores",
         "use_cases", "model_use_cases", "tags", "model_tags",
-        "user_reviews", "error_reports", "comparison_logs", "search_logs", "api_endpoints", "users"
+        "user_reviews", "error_reports", "comparison_logs", "search_logs", "api_endpoints",
+        "users", "user_sessions"
     ]
     counts = {}
     for table in tables:
@@ -77,7 +78,12 @@ def rebuild_in_memory_indexes():
         FROM model_versions mv
         JOIN model_families mf ON mv.family_id = mf.family_id
         JOIN providers p ON mf.provider_id = p.provider_id
-        LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+        LEFT JOIN pricing_history ph ON ph.version_id = mv.version_id
+            AND ph.effective_date = (
+                SELECT MAX(ph2.effective_date)
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+            )
     """)
 
     dsa_manager.build_autocomplete(models)
@@ -192,8 +198,8 @@ def dbms_architecture_summary():
         "title": "Database Management System (DBMS) Concepts Implemented",
         "concepts": [
             {
-                "concept": "17 Relational Tables (3NF)",
-                "description": "Normalized relational schema eliminating data redundancy and update anomalies"
+                "concept": "19 Relational Tables (3NF)",
+                "description": "17 normalized catalog/analytics tables plus users and user_sessions for authentication"
             },
             {
                 "concept": "Referential Integrity & Foreign Keys",

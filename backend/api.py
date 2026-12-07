@@ -5,7 +5,7 @@ Unified DBMS + DSA Engine for evaluating, benchmarking, searching,
 and managing frontier Artificial Intelligence models.
 
 Features:
-- Full Database Management System: 17 Normalized Tables, 6 Views, 3 Triggers, 5 Stored Procedures, 16+ Indexes.
+- Full Database Management System: 19 Normalized Tables, 6 Views, 3 Triggers, 5 Stored Procedures, 16+ Indexes.
 - 12 Custom Data Structures & Algorithms: Trie, Separate-Chaining HashTable, Stack, Queue, CircularQueue,
   Singly & Doubly LinkedLists, Min/Max Heap Priority Queues, Merge/Quick Sorts, Binary/Fuzzy Searches.
 - Complete OpenAPI (Swagger) Documentation for frontend integration.
@@ -16,7 +16,9 @@ Interactive Docs:
     http://localhost:8000/docs
 """
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+import os
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from config import settings
 from db import execute_query, get_db_mode
@@ -69,14 +71,40 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-# Enable Cross-Origin Resource Sharing (CORS) for your friend's frontend
+# Enable Cross-Origin Resource Sharing (CORS) for the separate REST API.
+# We do not use browser cookies for API auth (Streamlit sessions are separate),
+# so credentials stay disabled: "*" + credentials is invalid per the CORS spec.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def protect_write_endpoints(request: Request, call_next):
+    """Optionally require an API key for mutating REST calls.
+
+    The academic demo runs open by default. Set ``API_ADMIN_KEY`` in the
+    environment to require ``X-API-Key`` on every POST/PUT/PATCH/DELETE under
+    ``/api`` (model CRUD, provider CRUD, review moderation, admin actions).
+    Read-only GET endpoints always stay public.
+    """
+    expected_key = os.getenv("API_ADMIN_KEY")
+    if (
+        expected_key
+        and request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        and request.url.path.startswith("/api/")
+    ):
+        provided = request.headers.get("X-API-Key")
+        if provided != expected_key:
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "Missing or invalid X-API-Key header."},
+            )
+    return await call_next(request)
 
 # Register route modules
 app.include_router(models.router)
@@ -115,11 +143,11 @@ def root():
             "system_health": "/health",
         },
         "dbms_specification": {
-            "tables": 17,
+            "tables": 19,
             "views": 6,
             "triggers": 3,
             "stored_procedures": 5,
-            "indexes": 16,
+            "indexes": 20,
             "normal_form": "3NF"
         },
         "dsa_specification": {

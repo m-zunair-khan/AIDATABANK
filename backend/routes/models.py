@@ -49,7 +49,12 @@ def list_models(
         FROM model_versions mv
         JOIN model_families mf ON mv.family_id = mf.family_id
         JOIN providers p ON mf.provider_id = p.provider_id
-        LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+        LEFT JOIN pricing_history ph ON ph.version_id = mv.version_id
+            AND ph.effective_date = (
+                SELECT MAX(ph2.effective_date)
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+            )
     """)
 
     # Apply pure-python sorting algorithm
@@ -162,7 +167,12 @@ def get_top_models(
         FROM model_versions mv
         JOIN model_families mf ON mv.family_id = mf.family_id
         JOIN providers p ON mf.provider_id = p.provider_id
-        LEFT JOIN pricing_history ph ON mv.version_id = ph.version_id
+        LEFT JOIN pricing_history ph ON ph.version_id = mv.version_id
+            AND ph.effective_date = (
+                SELECT MAX(ph2.effective_date)
+                FROM pricing_history ph2
+                WHERE ph2.version_id = mv.version_id
+            )
     """)
 
     reverse = (criteria == "price")  # For price, cheaper (lower) is better
