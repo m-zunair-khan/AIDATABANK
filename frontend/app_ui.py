@@ -432,7 +432,7 @@ curr_info = data.get_currency_info(st.session_state.currency)
 def render_header(page_key: str, page_title: str, page_desc: str, help_title: str = "", help_desc: str = "", show_currency: bool = True):
     """Renders page header, user auth badge, currency selector, and dismissible contextual help."""
     if show_currency:
-        col_left, col_curr = st.columns([5, 1.6])
+        col_left, col_curr = st.columns([5, 1.6], vertical_alignment="center")
     else:
         col_left = st.columns([1])[0]
         col_curr = None
@@ -454,7 +454,6 @@ def render_header(page_key: str, page_title: str, page_desc: str, help_title: st
             st.markdown(f'<div class="nexus-page-title">{page_title}</div><div class="nexus-page-desc">{page_desc}</div>', unsafe_allow_html=True)
     if show_currency:
         with col_curr:
-            st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
             curr_keys = data.get_available_currencies()
             curr_idx = curr_keys.index(st.session_state.currency) if st.session_state.currency in curr_keys else 0
             selected_curr = st.selectbox(
@@ -4265,7 +4264,10 @@ def page_home():
     render_header("home", "", "", show_currency=True)
 
     kpi = data.get_kpis(st.session_state.currency)
-    render_html(_hero_html("Say what you need in plain English. We match it to the right model, price it, and tell you why."))
+    render_html(_hero_html(
+        "Say what you need in plain English. We match it to the right model, price it, and tell you why.",
+        show_eyebrow=False,
+    ))
 
     # Embedded Intelligent Discovery Box right on Home (presets + plain-English search)
     _render_intelligent_discovery(key_prefix="home", max_results=4, compact=True, show_heading=False)

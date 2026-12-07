@@ -118,7 +118,7 @@ THEME_CSS = """
 
     .block-container, [data-testid="stMainBlockContainer"] {
         max-width: 1180px !important;
-        padding-top: 1.4rem !important;
+        padding-top: 1.0rem !important;
         padding-bottom: 4rem !important;
         padding-left: 2rem !important;
         padding-right: 2rem !important;
@@ -157,7 +157,7 @@ THEME_CSS = """
     /* ---------- Hero ---------- */
     .nx-hero {
         text-align: center;
-        padding: 16px 8px 10px 8px;
+        padding: 4px 8px 6px 8px;
         max-width: 860px;
         margin: 0 auto;
     }
@@ -717,7 +717,7 @@ FX_CSS = """
     /* ---------- Hero with illustration ---------- */
     .nx-hero.nx-hero-art {
         display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr); align-items: center;
-        gap: 8px 28px; max-width: 1080px; text-align: left; padding-top: 10px;
+        gap: 8px 28px; max-width: 1080px; text-align: left; padding-top: 0;
     }
     .nx-hero-art .nx-hero-sub { margin-left: 0; }
     .nx-hero-visual { position: relative; display: flex; justify-content: center; }
