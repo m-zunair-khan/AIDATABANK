@@ -3761,14 +3761,15 @@ def _hero_html(
     """
 
 
-def _provider_strip_info() -> dict:
-    """Per-provider model count + cheapest model, from the catalogue the Explore page already loads."""
+@st.cache_data(ttl=120, show_spinner=False)
+def _cached_provider_strip_info(currency: str) -> dict:
+    """Per-provider model count + cheapest model, cached for 2 minutes."""
     info = {}
     try:
-        catalog = data.get_models(currency=st.session_state.currency)
+        catalog = data.get_models(currency=currency)
     except Exception:
         catalog = []
-    sym = CURRENCIES.get(st.session_state.currency, CURRENCIES["USD ($)"])["symbol"]
+    sym = CURRENCIES.get(currency, CURRENCIES["USD ($)"])["symbol"]
     for m in catalog:
         prov = m.get("provider_name") or ""
         if not prov:
@@ -3795,6 +3796,11 @@ def _provider_strip_info() -> dict:
             e = info.setdefault(m["provider_name"], {"count": 0})
             e["count"] += 1
     return info
+
+
+def _provider_strip_info() -> dict:
+    """Per-provider model count + cheapest model, from the cached catalogue."""
+    return _cached_provider_strip_info(st.session_state.currency)
 
 
 POPULAR_MATCHUPS = [

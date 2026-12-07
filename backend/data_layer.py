@@ -44,7 +44,7 @@ def fetch_live_rates() -> Dict[str, float]:
     Returns an empty dict on network/API failure so static fallback rates are used.
     """
     try:
-        resp = requests.get("https://open.er-api.com/v6/latest/USD", timeout=4)
+        resp = requests.get("https://open.er-api.com/v6/latest/USD", timeout=2)
         if resp.status_code == 200:
             payload = resp.json()
             if payload.get("result") == "success" and isinstance(payload.get("rates"), dict):
@@ -109,6 +109,7 @@ def format_price_display(value_conv: Optional[float], currency: str = "USD ($)",
 # PLATFORM KPIS & SYSTEM STATUS
 # -----------------------------------------------------------------------------
 
+@st.cache_data(ttl=120, show_spinner=False)
 def get_kpis(currency: str = "USD ($)") -> Dict[str, Any]:
     """Retrieves live platform-wide KPIs with currency-converted average price."""
     raw_kpis = BackendService.get_kpi_metrics()
@@ -131,6 +132,7 @@ def get_kpis(currency: str = "USD ($)") -> Dict[str, Any]:
     }
 
 
+@st.cache_data(ttl=120, show_spinner=False)
 def get_filter_options() -> Tuple[List[str], List[str], List[str]]:
     """Returns sorted provider names, countries, and available enterprise use cases."""
     providers, countries = BackendService.get_providers_and_countries()
@@ -807,6 +809,7 @@ def get_value_rankings(
 # 4. DEEP MODEL PROFILE: get_model
 # -----------------------------------------------------------------------------
 
+@st.cache_data(ttl=120, show_spinner=False)
 def get_model_selection_list() -> List[Dict[str, Any]]:
     """Returns dropdown options for selecting models."""
     return BackendService.get_model_selection_list()

@@ -33,7 +33,7 @@ def _init_mysql():
             "user": settings.DB_USER,
             "password": settings.DB_PASSWORD,
             "database": settings.DB_NAME,
-            "connection_timeout": 5,
+            "connection_timeout": 3,
             "autocommit": True,
             # Match the collation used by every table in schema.sql. Without this
             # MySQL 8 defaults new session literals to utf8mb4_0900_ai_ci, which
