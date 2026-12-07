@@ -2813,7 +2813,7 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
             width="stretch",
         ):
             st.session_state["discovery_prompt_text"] = ""
-            st.session_state[nl_widget_key] = ""
+            st.session_state[f"_pending_{nl_widget_key}"] = ""
             st.session_state.pop("discovery_params", None)
             st.session_state.pop("discovery_meta", None)
             st.session_state.pop("discovery_results", None)
