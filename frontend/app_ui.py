@@ -4066,7 +4066,7 @@ def page_welcome():
 
     render_html("""
     <div class="nx-section-title" style="margin-top: 40px; margin-bottom: 10px;">About NEXUS AI.</div>
-    <p style="font-size: 1.02rem; color: var(--nx-muted); max-width: 760px; line-height: 1.55; margin-bottom: 22px;">
+    <p style="font-size: 1.02rem; color: var(--nx-muted); max-width: 780px; line-height: 1.55; margin-bottom: 22px;">
         Choosing an AI model shouldn't mean jumping between dozens of provider pricing pages, confusing token tables,
         and scattered benchmark claims. NEXUS AI brings verified specifications, real-world pricing in 166 currencies,
         and honest community feedback together in one place.
@@ -4074,38 +4074,38 @@ def page_welcome():
     <div class="nexus-onboard-grid" style="margin-top: 0;">
         <div class="nexus-onboard-card">
             <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">What is NEXUS AI?</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                An all-in-one AI Model Registry &amp; Cost Estimator covering 209+ models across major labs with
+                plain-English discovery, side-by-side comparisons, and live currency conversion.
+            </div>
+        </div>
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
                 <span class="nexus-onboard-card-title">Why we built it</span>
             </div>
             <div class="nexus-onboard-card-desc">
-                Built as a complete AI Model Registry &amp; Cost Estimator so developers, students, researchers, and teams
-                can match real workloads to the right model without guesswork.
+                Most teams overpay or pick the wrong model because pricing, context limits, and benchmarks are scattered.
+                We built NEXUS AI to make model selection transparent, fast, and grounded in real data.
             </div>
         </div>
         <div class="nexus-onboard-card">
             <div class="nexus-onboard-card-hdr">
-                <span class="nexus-onboard-card-title">Honest, grounded data</span>
+                <span class="nexus-onboard-card-title">Our impact</span>
             </div>
             <div class="nexus-onboard-card-desc">
-                Every recommendation, price estimate, and capability badge comes from verified catalog records — never
-                fabricated scores, hidden assumptions, or paid placements.
+                Students, developers, researchers, and businesses can spot free or budget-friendly models, avoid hidden
+                token costs, and make confident decisions in seconds instead of hours.
             </div>
         </div>
         <div class="nexus-onboard-card">
             <div class="nexus-onboard-card-hdr">
-                <span class="nexus-onboard-card-title">Built for clarity</span>
+                <span class="nexus-onboard-card-title">How to use it</span>
             </div>
             <div class="nexus-onboard-card-desc">
-                Switch effortlessly between Light and Dark modes, preview realistic monthly bills before spending,
-                and compare up to four models side by side once you sign in.
-            </div>
-        </div>
-        <div class="nexus-onboard-card">
-            <div class="nexus-onboard-card-hdr">
-                <span class="nexus-onboard-card-title">Your workspace, private</span>
-            </div>
-            <div class="nexus-onboard-card-desc">
-                Create a free account to unlock guided model discovery, saved comparisons, custom cost estimates,
-                and community reviews tailored to your workflow.
+                Create a free account above, describe your task and budget in plain English, compare your top matches
+                side-by-side, and preview realistic monthly bills before spending anything.
             </div>
         </div>
     </div>
@@ -5023,6 +5023,132 @@ def page_profile_settings():
 
 
 # ==============================================================================
+# WORKSPACE 10B: DEDICATED ABOUT & HELP PAGES (SIDEBAR)
+# ==============================================================================
+def page_about():
+    """Detailed About NEXUS AI page: What, Why, Impact, and How to Use."""
+    render_header(
+        "about",
+        "About NEXUS AI",
+        "What we built, why it matters, its real-world impact, and how to get the most out of every workspace.",
+        show_currency=False,
+    )
+
+    kpi = data.get_kpis(st.session_state.currency)
+    render_html(f"""
+    <div class="nexus-verdict-box" style="margin-top: 4px;">
+        <div class="nexus-verdict-tag">OUR MISSION</div>
+        <div class="nexus-verdict-title" style="margin-bottom: 8px;">Clarity for every AI decision.</div>
+        <div class="nexus-verdict-body">
+            NEXUS AI is an intelligent AI Model Registry &amp; Cost Estimator tracking <b>{kpi['total_models']}</b> models
+            across <b>{kpi['total_providers']}</b> AI labs, with real-time conversion in <b>166</b> currencies and up to
+            <b>{kpi['max_context_str']}</b> tokens of reading memory.
+        </div>
+    </div>
+    """)
+
+    render_html("""
+    <div class="nx-section-title" style="margin-top: 24px; margin-bottom: 12px;">The full story.</div>
+    <div class="nexus-onboard-grid" style="margin-top: 0;">
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">1. What is NEXUS AI?</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                A unified platform where you can describe what you need in plain English, browse verified capabilities
+                (coding, reasoning, vision, tool calling, image generation), compare up to 4 models side-by-side,
+                and forecast exact monthly bills before committing to a provider.
+            </div>
+        </div>
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">2. Why we built this</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                AI pricing changes constantly, providers measure tokens differently, and marketing claims rarely show
+                real-world trade-offs. We built NEXUS AI to replace dozens of open tabs and spreadsheets with one
+                transparent, honest registry backed by verified catalog and benchmark records.
+            </div>
+        </div>
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">3. What is the impact?</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                Students find free or low-cost coding &amp; study assistants; engineers pick the best price-to-performance
+                model for production workloads; and teams avoid surprise API bills by testing request volumes and
+                reading-memory requirements upfront.
+            </div>
+        </div>
+        <div class="nexus-onboard-card">
+            <div class="nexus-onboard-card-hdr">
+                <span class="nexus-onboard-card-title">4. Transparent by design</span>
+            </div>
+            <div class="nexus-onboard-card-desc">
+                Every benchmark clearly labels <b>Official</b> leaderboard results vs. <b>Seeded Sample</b> baselines,
+                every recommendation explains <i>why</i> it matched your constraints, and community reviews &amp; outage
+                reports highlight real-world reliability.
+            </div>
+        </div>
+    </div>
+    """)
+
+    render_html("""
+    <div class="nx-section-title" style="margin-top: 28px; margin-bottom: 10px;">How to use NEXUS AI.</div>
+    <p class="nx-section-sub" style="margin-bottom: 16px;">Follow these four steps to go from an idea to the right model.</p>
+    """)
+
+    s1, s2, s3, s4 = st.columns(4)
+    with s1:
+        render_html("""
+        <div class="nexus-onboard-card nx-eq-card" style="min-height: 150px;">
+            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">Step 1 · Describe</div>
+            <div class="nexus-onboard-card-desc">Open <b>Find a Model</b> and type your goal, budget, and daily volume in plain English.</div>
+        </div>
+        """)
+        if st.button("Open Find a Model", key="about_goto_matcher", use_container_width=True):
+            st.switch_page(nav_pages["matcher"])
+    with s2:
+        render_html("""
+        <div class="nexus-onboard-card nx-eq-card" style="min-height: 150px;">
+            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">Step 2 · Explore</div>
+            <div class="nexus-onboard-card-desc">Filter all models in <b>Explore Models</b> by provider, price tier, or reading memory.</div>
+        </div>
+        """)
+        if st.button("Explore Models", key="about_goto_dir", use_container_width=True):
+            st.switch_page(nav_pages["directory"])
+    with s3:
+        render_html("""
+        <div class="nexus-onboard-card nx-eq-card" style="min-height: 150px;">
+            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">Step 3 · Compare</div>
+            <div class="nexus-onboard-card-desc">Put 2 to 4 finalists side-by-side in <b>Compare Models</b> to spot the winner.</div>
+        </div>
+        """)
+        if st.button("Compare Models", key="about_goto_cmp", use_container_width=True):
+            st.switch_page(nav_pages["compare"])
+    with s4:
+        render_html("""
+        <div class="nexus-onboard-card nx-eq-card" style="min-height: 150px;">
+            <div class="nexus-onboard-card-title" style="margin-bottom: 6px;">Step 4 · Budget</div>
+            <div class="nexus-onboard-card-desc">Use <b>Cost Calculator</b> to preview monthly spend in your local currency.</div>
+        </div>
+        """)
+        if st.button("Cost Calculator", key="about_goto_calc", use_container_width=True):
+            st.switch_page(nav_pages["calculator"])
+
+
+def page_help():
+    """Dedicated Help & Plain-English FAQ page."""
+    render_header(
+        "help",
+        "Help & Guide",
+        "Plain-English answers on pricing, tokens, reading memory, benchmarks, and your account.",
+        show_currency=False,
+    )
+    _render_help_content()
+
+
+# ==============================================================================
 # WORKSPACE 11: COST CALCULATOR SIMULATOR
 # ==============================================================================
 def _apply_calc_preset() -> None:
@@ -5229,6 +5355,8 @@ else:
         "analytics": st.Page(page_analytics, title="Analytics & Reports", icon=":material/analytics:"),
         "account": st.Page(page_account, title="Account", icon=":material/person:"),
         "settings": st.Page(page_profile_settings, title="Profile & Settings", icon=":material/manage_accounts:"),
+        "about": st.Page(page_about, title="About", icon=":material/info:"),
+        "help": st.Page(page_help, title="Help", icon=":material/help:"),
     }
 
     account_pages = [nav_pages["account"], nav_pages["settings"]]
@@ -5244,6 +5372,7 @@ else:
         "Insights": [nav_pages["leaderboard"], nav_pages["analytics"], nav_pages["profile"]],
         "Community": [nav_pages["reviews"]],
         "Account": account_pages,
+        "About & Help": [nav_pages["about"], nav_pages["help"]],
     }
 
     st.logo(BRAND_MARK_PATH, size="large", icon_image=BRAND_MARK_PATH)
