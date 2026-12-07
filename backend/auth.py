@@ -863,36 +863,54 @@ def change_user_password(user_id: int, current_password: str, new_password: str)
     return True, "Password changed successfully."
 
 
-def _send_reset_email(to_email: str, username: str, code: str) -> bool:
-    """Send a 6-digit password reset code via SMTP if configured. Returns True if sent."""
-    if not (settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD):
-        return False
+def _send_reset_email(to_email: str, username: str, code: str) -> None:
+    """Send a 6-digit password reset code via SMTP (STARTTLS on 587 or SSL on 465)."""
     msg = EmailMessage()
-    msg["Subject"] = "NEXUS AI — Password Reset Verification Code"
+    msg["Subject"] = "NEXUS AI — Your Password Reset Verification Code"
     msg["From"] = settings.SMTP_FROM or settings.SMTP_USER
     msg["To"] = to_email
     msg.set_content(
         f"Hi @{username},\n\n"
         f"Your NEXUS AI password reset verification code is: {code}\n\n"
-        "This code expires in 15 minutes. If you did not request this, you can safely ignore this email.\n"
+        "This code expires in 15 minutes. If you did not request a password reset, you can safely ignore this email.\n"
     )
-    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as server:
-        server.starttls()
-        server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-        server.send_message(msg)
-    return True
+    msg.add_alternative(
+        f"""
+        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e5e5ea;border-radius:16px;">
+            <h2 style="margin:0 0 8px 0;color:#1d1d1f;">NEXUS AI Password Reset</h2>
+            <p style="color:#424245;font-size:15px;line-height:1.5;">Hi <b>@{username}</b>, use this 6-digit verification code to reset your password:</p>
+            <div style="font-size:32px;font-weight:700;letter-spacing:6px;color:#0071e3;background:#f5f5f7;padding:14px 20px;border-radius:12px;text-align:center;margin:18px 0;">
+                {code}
+            </div>
+            <p style="color:#6e6e73;font-size:13px;margin:0;">This code expires in 15 minutes. If you did not request this, you can safely ignore this email.</p>
+        </div>
+        """,
+        subtype="html",
+    )
+    if int(settings.SMTP_PORT) == 465:
+        with smtplib.SMTP_SSL(settings.SMTP_HOST, int(settings.SMTP_PORT), timeout=15) as server:
+            server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+            server.send_message(msg)
+    else:
+        with smtplib.SMTP(settings.SMTP_HOST, int(settings.SMTP_PORT), timeout=15) as server:
+            server.starttls()
+            server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+            server.send_message(msg)
 
 
-def request_password_reset(username: str, email: str) -> Tuple[bool, str, Optional[str]]:
+def request_password_reset(username: str, email: str) -> Tuple[bool, str]:
     """
-    Create a 15-minute 6-digit password reset code after verifying username + registered email.
-    Returns (ok, message, demo_code_if_no_smtp).
+    Create a 15-minute 6-digit password reset code and email it to the user's registered email.
+    Never returns or exposes the verification code to the UI.
     """
     ensure_users_table()
+    if not (settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASSWORD):
+        return False, "Email delivery is not configured yet. Add SMTP_HOST, SMTP_USER, and SMTP_PASSWORD to .env / Streamlit Secrets."
+
     uname = (username or "").strip()
     mail = (email or "").strip().lower()
     if not uname or not mail:
-        return False, "Please enter both your username and registered email address.", None
+        return False, "Please enter both your username and registered email address."
 
     user = db.execute_query(
         "SELECT user_id, username, email FROM users WHERE LOWER(username) = LOWER(%s)",
@@ -900,13 +918,13 @@ def request_password_reset(username: str, email: str) -> Tuple[bool, str, Option
         fetch_one=True,
     )
     if not user:
-        return False, "No account found with that username and registered email.", None
+        return False, "No account found with that username and registered email."
 
     stored_email = str(user.get("email") or "").strip().lower()
     if not stored_email:
-        return False, "This account does not have a registered email address. Contact an administrator to reset it.", None
+        return False, "This account does not have a registered email address. Contact an administrator to reset it."
     if stored_email != mail:
-        return False, "No account found with that username and registered email.", None
+        return False, "No account found with that username and registered email."
 
     uid = int(user["user_id"])
     code = f"{secrets.randbelow(1_000_000):06d}"
@@ -922,12 +940,11 @@ def request_password_reset(username: str, email: str) -> Tuple[bool, str, Option
     )
 
     try:
-        if _send_reset_email(stored_email, user["username"], code):
-            return True, f"A 6-digit verification code was sent to {stored_email} (valid for 15 minutes).", None
+        _send_reset_email(stored_email, user["username"], code)
+        return True, f"A 6-digit verification code has been sent to {stored_email}. Check your inbox (and spam folder)."
     except Exception:
-        pass
-
-    return True, "Verification code generated (valid for 15 minutes).", code
+        db.execute_query("UPDATE password_reset_tokens SET used = 1 WHERE user_id = %s AND used = 0", (uid,), fetch_all=False)
+        return False, "Could not send the verification email. Please verify your SMTP settings and try again."
 
 
 def complete_password_reset(username: str, code: str, new_password: str) -> Tuple[bool, str]:

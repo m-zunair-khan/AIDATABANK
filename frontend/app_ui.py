@@ -3464,6 +3464,9 @@ def page_analytics():
         help_desc="Pick a report below to view charts, filter by AI company, and export tables as CSV or JSON."
     )
 
+    curr_info = data.get_currency_info(st.session_state.currency)
+    sym = curr_info["symbol"]
+
     # --------------------------------------------------------------------------
     # REPORT BUILDER BAR
     # --------------------------------------------------------------------------
@@ -3915,27 +3918,22 @@ def _open_welcome_auth_dialog() -> None:
             st.rerun(scope="fragment")
 
         if not st.session_state.get("reset_step_username"):
-            st.caption("Enter your username and registered email to receive a 6-digit verification code.")
+            st.caption("Enter your username and registered email to receive a 6-digit verification code in your inbox.")
             with st.form("welcome_forgot_req_form", border=False):
                 f_user = st.text_input("Username", placeholder="Enter your username")
                 f_email = st.text_input("Registered Email", placeholder="you@example.com")
                 f_btn = st.form_submit_button("Send Verification Code", type="primary", use_container_width=True)
                 if f_btn:
-                    ok, msg, demo_code = auth.request_password_reset(f_user, f_email)
+                    ok, msg = auth.request_password_reset(f_user, f_email)
                     if ok:
                         st.session_state["reset_step_username"] = f_user.strip()
-                        st.session_state["reset_demo_code"] = demo_code or ""
                         st.session_state["reset_req_msg"] = msg
                         st.rerun(scope="fragment")
                     else:
                         st.error(msg)
         else:
-            req_msg = st.session_state.get("reset_req_msg", "Verification code generated.")
-            demo_code = st.session_state.get("reset_demo_code")
-            if demo_code:
-                st.info(f"{req_msg} Your verification code is **{demo_code}** (valid for 15 minutes).")
-            else:
-                st.success(req_msg)
+            req_msg = st.session_state.get("reset_req_msg", "A 6-digit verification code was sent to your registered email.")
+            st.success(req_msg)
 
             with st.form("welcome_forgot_confirm_form", border=False):
                 c_code = st.text_input("6-Digit Verification Code", placeholder="123456", max_chars=6)
@@ -3952,7 +3950,7 @@ def _open_welcome_auth_dialog() -> None:
                         if ok:
                             st.session_state.pop("welcome_forgot_pw", None)
                             st.session_state.pop("reset_step_username", None)
-                            st.session_state.pop("reset_demo_code", None)
+                            st.session_state.pop("reset_req_msg", None)
                             st.session_state["reset_done_msg"] = msg
                             st.rerun(scope="fragment")
                         else:
