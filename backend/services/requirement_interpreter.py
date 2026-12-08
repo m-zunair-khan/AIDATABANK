@@ -52,6 +52,8 @@ class InterpretedRequirements(BaseModel):
     """Validated structured requirements extracted from a user's natural-language prompt."""
 
     raw_prompt: str = Field(..., min_length=1, max_length=2000)
+    is_model_request: bool = True
+    rejection_reason: str = ""
     intended_task: str = "Software Engineering & Coding"
     task_label: str = "Coding & Software Development"
     monthly_budget: Optional[float] = Field(default=None, ge=0.0)
@@ -117,10 +119,47 @@ def _detect_currency(text: str, fallback_currency: str) -> str:
     return fallback_currency if fallback_currency in CURRENCIES else "USD ($)"
 
 
+def _has_ai_model_intent(low: str) -> bool:
+    """Return True if the prompt mentions an AI model, task, budget, capability, or workload."""
+    intent_terms = (
+        "ai", "llm", "model", "models", "gpt", "claude", "gemini", "deepseek", "llama", "mistral",
+        "qwen", "grok", "cohere", "openai", "anthropic", "chatbot", "assistant", "agent", "bot",
+        "code", "coding", "python", "javascript", "typescript", "sql", "debug", "program", "software", "developer",
+        "write", "writing", "blog", "article", "email", "story", "script", "copy", "content", "summarize", "summary",
+        "research", "paper", "thesis", "pdf", "document", "literature", "study", "analyze", "analysis",
+        "math", "calculus", "equation", "financial", "accounting", "statistics", "excel",
+        "support", "customer", "ticket", "helpdesk", "faq",
+        "image", "vision", "screenshot", "chart", "diagram", "art", "illustration", "poster", "picture",
+        "automate", "automation", "workflow", "tool", "function call", "reasoning", "reason",
+        "budget", "cheap", "free", "cost", "price", "token", "tokens", "context", "128k", "200k", "1m",
+        "compare", "recommend", "best", "fast", "requests", "prompt", "api", "video", "audio", "voice", "3d",
+    )
+    if any(re.search(rf"\b{re.escape(t)}\b", low) if " " not in t else (t in low) for t in intent_terms):
+        return True
+    if re.search(r"[\$€£₹]\s*\d|\b(usd|pkr|eur|gbp|inr)\b", low):
+        return True
+    return False
+
+
 def _rule_based_interpret(prompt_text: str, active_currency: str = "USD ($)") -> InterpretedRequirements:
     """Deterministic local NLP parser for requirement extraction without external API calls."""
     text = (prompt_text or "").strip()
     low = text.lower()
+
+    if not _has_ai_model_intent(low):
+        return InterpretedRequirements(
+            raw_prompt=text,
+            is_model_request=False,
+            rejection_reason=(
+                "This finder only answers AI model discovery and comparison requests. "
+                "Please describe an AI task, capability, or budget (e.g. 'Python coding under $10/month' or 'Long PDF research')."
+            ),
+            intended_task="Software Engineering & Coding",
+            task_label=USE_CASE_LABELS["Software Engineering & Coding"],
+            budget_currency=_detect_currency(text, active_currency),
+            interpreter_source="local_parser",
+            status_message="Off-topic request detected — please describe what you need an AI model for.",
+        )
 
     # 1. Task / Use Case detection
     intended_task = "Software Engineering & Coding"
@@ -322,7 +361,12 @@ def _call_gemini_interpreter(prompt_text: str, active_currency: str) -> Optional
     system_instruction = (
         "You are a requirement parser and model-matching assistant for an AI model catalog containing 209 "
         "text, coding, reasoning, vision (image reading), tool-calling, and image-generation models. "
-        "Extract the user's structured requirements into JSON. NEVER invent prices or benchmark scores. "
+        "First decide is_model_request: set is_model_request=true ONLY if the user is asking to find, recommend, "
+        "compare, or estimate costs for an AI model/LLM/assistant, or describing a task, capability, or budget for choosing an AI tool. "
+        "If the user enters an off-topic query, greeting, general knowledge question, or unrelated phrase (e.g. 'weather today', "
+        "'who won the match', 'tell me a joke', 'hello', 'pasta recipe'), set is_model_request=false, leave suggested_model_names as [], "
+        "and write a polite 1-sentence explanation in rejection_reason asking them to describe an AI task, capability, or budget. "
+        "When is_model_request=true: extract the user's structured requirements into JSON. NEVER invent prices or benchmark scores. "
         "Map intended_task strictly to the closest option in: "
         + ", ".join(VALID_USE_CASES)
         + ". Map priority strictly to one of: "
@@ -348,6 +392,8 @@ def _call_gemini_interpreter(prompt_text: str, active_currency: str) -> Optional
             "responseSchema": {
                 "type": "OBJECT",
                 "properties": {
+                    "is_model_request": {"type": "BOOLEAN"},
+                    "rejection_reason": {"type": "STRING"},
                     "intended_task": {"type": "STRING", "enum": VALID_USE_CASES},
                     "monthly_budget": {"type": "NUMBER", "nullable": True},
                     "budget_currency": {"type": "STRING"},
@@ -366,6 +412,7 @@ def _call_gemini_interpreter(prompt_text: str, active_currency: str) -> Optional
                     "notes": {"type": "STRING"},
                 },
                 "required": [
+                    "is_model_request",
                     "intended_task",
                     "budget_assumed",
                     "expected_daily_requests",
@@ -418,8 +465,17 @@ def _call_gemini_interpreter(prompt_text: str, active_currency: str) -> Optional
                 max_price_per_1m = round(min(max(m_budget / eff_w, 0.2), 50.0 * rate), 2)
 
         intended = parsed["intended_task"]
+        is_req = bool(parsed.get("is_model_request", True))
+        rej_reason = str(parsed.get("rejection_reason") or "").strip()
+        if not is_req and not rej_reason:
+            rej_reason = (
+                "This finder only handles AI model discovery and comparison requests. "
+                "Please describe an AI task, capability, or budget."
+            )
         return InterpretedRequirements(
             raw_prompt=prompt_text,
+            is_model_request=is_req,
+            rejection_reason=rej_reason,
             intended_task=intended,
             task_label=USE_CASE_LABELS.get(intended, intended),
             monthly_budget=m_budget,

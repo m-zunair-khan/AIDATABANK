@@ -48,6 +48,7 @@ if (
     or "suggested_model_names" not in inspect.signature(data.discover_models).parameters
     or not hasattr(data, "get_value_rankings")
     or "suggested_model_names" not in getattr(_ri_mod.InterpretedRequirements, "model_fields", {})
+    or "is_model_request" not in getattr(_ri_mod.InterpretedRequirements, "model_fields", {})
     or not hasattr(auth, "request_password_reset")
     or not hasattr(auth, "complete_password_reset")
 ):
@@ -2729,6 +2730,7 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
             st.session_state.pop("discovery_params", None)
             st.session_state.pop("discovery_meta", None)
             st.session_state.pop("discovery_results", None)
+            st.session_state.pop("discovery_rejected_msg", None)
             st.rerun()
 
     if find_clicked:
@@ -2738,30 +2740,46 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
         else:
             with st.spinner("Understanding your needs and checking matching AI models..."):
                 req = interpret_natural_language(cleaned, active_currency=st.session_state.currency)
-            st.session_state["discovery_params"] = {
-                "intended_task": req.intended_task,
-                "monthly_budget": req.monthly_budget,
-                "budget_currency": req.budget_currency,
-                "max_price_per_1m": req.max_price_per_1m,
-                "daily_requests": int(req.expected_daily_requests),
-                "avg_input_tokens": int(req.avg_input_tokens),
-                "avg_output_tokens": int(req.avg_output_tokens),
-                "min_context_tokens": int(req.min_context_tokens),
-                "required_capabilities": list(req.required_capabilities),
-                "reasoning_required": bool(req.reasoning_required),
-                "priority": req.priority,
-                "search_keywords": list(getattr(req, "search_keywords", []) or []),
-                "suggested_model_names": list(getattr(req, "suggested_model_names", []) or []),
-            }
-            st.session_state["discovery_meta"] = {
-                "interpreter_source": req.interpreter_source,
-                "status_message": req.status_message,
-                "budget_assumed": req.budget_assumed,
-                "usage_assumed": req.usage_assumed,
-                "unsupported_note": getattr(req, "unsupported_note", "") or "",
-                "notes": req.notes,
-            }
-            st.session_state.pop("discovery_last_sig", None)
+            if not getattr(req, "is_model_request", True):
+                st.session_state.pop("discovery_params", None)
+                st.session_state.pop("discovery_meta", None)
+                st.session_state.pop("discovery_results", None)
+                st.session_state.pop("discovery_last_sig", None)
+                st.session_state["discovery_rejected_msg"] = (
+                    getattr(req, "rejection_reason", "")
+                    or "Please describe an AI task, capability, or budget so we can match real models from our database."
+                )
+            else:
+                st.session_state.pop("discovery_rejected_msg", None)
+                st.session_state["discovery_params"] = {
+                    "intended_task": req.intended_task,
+                    "monthly_budget": req.monthly_budget,
+                    "budget_currency": req.budget_currency,
+                    "max_price_per_1m": req.max_price_per_1m,
+                    "daily_requests": int(req.expected_daily_requests),
+                    "avg_input_tokens": int(req.avg_input_tokens),
+                    "avg_output_tokens": int(req.avg_output_tokens),
+                    "min_context_tokens": int(req.min_context_tokens),
+                    "required_capabilities": list(req.required_capabilities),
+                    "reasoning_required": bool(req.reasoning_required),
+                    "priority": req.priority,
+                    "search_keywords": list(getattr(req, "search_keywords", []) or []),
+                    "suggested_model_names": list(getattr(req, "suggested_model_names", []) or []),
+                }
+                st.session_state["discovery_meta"] = {
+                    "interpreter_source": req.interpreter_source,
+                    "status_message": req.status_message,
+                    "budget_assumed": req.budget_assumed,
+                    "usage_assumed": req.usage_assumed,
+                    "unsupported_note": getattr(req, "unsupported_note", "") or "",
+                    "notes": req.notes,
+                }
+                st.session_state.pop("discovery_last_sig", None)
+
+    rej_msg = st.session_state.get("discovery_rejected_msg")
+    if rej_msg:
+        st.warning(rej_msg)
+        return
 
     d_params = st.session_state.get("discovery_params")
     d_meta = st.session_state.get("discovery_meta")
@@ -2961,9 +2979,9 @@ def _render_intelligent_discovery(key_prefix: str, max_results: int = 5, compact
     not_in_db = res_payload.get("not_in_db_models") or []
     if not_in_db:
         st.info(
-            "AI also suggested model(s) outside our 209-model registry ("
+            "Gemini also suggested **"
             + ", ".join(str(x) for x in not_in_db)
-            + ") — showing the closest verified models from our database below."
+            + "** — we don't have those in our 209-model database, so only verified database matches are shown below."
         )
     task_label = USE_CASE_LABELS.get(d_params["intended_task"], d_params["intended_task"].title())
 
