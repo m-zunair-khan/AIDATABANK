@@ -1280,26 +1280,43 @@ def _md_bold_to_html(text) -> str:
 
 
 def _compare_table_html(models_list, sym: str, diff_only: bool = False) -> str:
-    """Clean side-by-side spec table; the best value in each row is highlighted."""
+    """Unified, non-redundant side-by-side spec & capabilities table; best value in each row is highlighted."""
     def _yn(v):
-        return "Yes" if v else "—"
+        return "✓ Yes" if v else "—"
 
     def _coding(m):
         nm = str(m.get("version_name") or "").lower()
-        return "Yes" if (m["supports_tool_use"] or m["supports_reasoning"] or "code" in nm or "coder" in nm) else "General"
+        return "✓ Yes" if (m["supports_tool_use"] or m["supports_reasoning"] or "code" in nm or "coder" in nm) else "General"
+
+    def _modalities(m):
+        in_m = str(m.get("input_modalities") or "text").title()
+        out_m = str(m.get("output_modalities") or "text").title()
+        return f"{in_m} → {out_m}"
+
+    def _caps(m):
+        caps = sorted(m.get("capabilities") or [])
+        return ", ".join(caps) if caps else "General Text"
+
+    def _lims(m):
+        lims = m.get("limitations") or []
+        return "; ".join(str(x) for x in lims[:2]) if lims else "None noted"
 
     rows = [
         # label, getter, formatter, best ("min"/"max"/None)
         ("Est. monthly cost", lambda m: float(m["monthly_cost"]), lambda v: f"{sym}{v:,.2f}", "min"),
-        ("Input / 1M tokens", lambda m: float(m["input_price_conv"]), lambda v: f"{sym}{v:.3f}", "min"),
-        ("Output / 1M tokens", lambda m: float(m["output_price_conv"]), lambda v: f"{sym}{v:.3f}", "min"),
+        ("Input / 1M tokens", lambda m: float(m["input_price_conv"]), lambda v: "Free" if v <= 0 else f"{sym}{v:.3f}", "min"),
+        ("Output / 1M tokens", lambda m: float(m["output_price_conv"]), lambda v: "Free" if v <= 0 else f"{sym}{v:.3f}", "min"),
         ("Reading memory (context)", lambda m: int(m["context_length"] or 0), lambda v: format_context(v), "max"),
         ("Max reply length", lambda m: int(m["max_output_tokens"] or 0), lambda v: format_context(v), "max"),
-        ("User rating", lambda m: float(m["avg_rating"] or 0), None, "max"),
+        ("Input / Output", _modalities, lambda v: v, None),
         ("Tool calling", lambda m: bool(m["supports_tool_use"]), _yn, None),
         ("Reasoning", lambda m: bool(m["supports_reasoning"]), _yn, None),
-        ("Vision / images", lambda m: bool(m.get("supports_vision")), lambda v: "Yes" if v else "Text only", None),
+        ("Vision / images", lambda m: bool(m.get("supports_vision")), lambda v: "✓ Yes" if v else "Text only", None),
         ("Coding support", _coding, lambda v: v, None),
+        ("Capabilities", _caps, lambda v: v, None),
+        ("Avg benchmark score", lambda m: float(m.get("avg_benchmark") or 0.0), lambda v: f"{v:.1f}%" if v > 0 else "No scores", "max"),
+        ("User rating", lambda m: float(m["avg_rating"] or 0), None, "max"),
+        ("Key limitations", _lims, lambda v: v, None),
     ]
     head = "".join(
         f'<th><div class="nx-th-model">{logo_img(str(m["provider_name"]), 22)}<div>{html.escape(str(m["version_name"]))}'
@@ -1313,7 +1330,7 @@ def _compare_table_html(models_list, sym: str, diff_only: bool = False) -> str:
             continue
         best_val = None
         if best and len(set(vals)) > 1:
-            cand = [v for v in vals if not (label == "User rating" and v <= 0)]
+            cand = [v for v in vals if not (label in ("User rating", "Avg benchmark score") and v <= 0)]
             if cand:
                 best_val = min(cand) if best == "min" else max(cand)
         cells = ""
@@ -1321,6 +1338,15 @@ def _compare_table_html(models_list, sym: str, diff_only: bool = False) -> str:
             if label == "User rating":
                 cnt = int(m.get("review_count") or 0)
                 txt = f"★ {v:.2f} <span style='color:var(--nx-faint);'>({cnt})</span>" if v > 0 else "No reviews yet"
+            elif label == "Capabilities":
+                caps = sorted(m.get("capabilities") or [])
+                if caps:
+                    txt = " ".join(
+                        f'<span class="nexus-badge badge-neutral" style="margin:2px 3px 2px 0;display:inline-block;">{html.escape(c)}</span>'
+                        for c in caps
+                    )
+                else:
+                    txt = "<span style='color:var(--nx-faint);'>General Text</span>"
             else:
                 txt = html.escape(str(fmt(v)))
             cls = ' class="nx-best"' if (best_val is not None and v == best_val) else ""
@@ -1462,56 +1488,7 @@ def page_compare():
         """)
     st.write("")
 
-    # Plain-English "Which Model Should You Choose?" guidance
-    guidance_list = cmp_res.get("choice_guidance") or []
-    if guidance_list:
-        _seen_g = []
-        for g in guidance_list:
-            if str(g) not in _seen_g:
-                _seen_g.append(str(g))
-        bullets_html = "".join(
-            f"<li style='margin-bottom:8px;color:var(--nx-ink-2);font-size:0.98rem;'>{_md_bold_to_html(g)}</li>"
-            for g in _seen_g
-        )
-        render_html(f"""
-        <div class="nexus-verdict-box" style="margin-top: 8px;">
-            <div class="nexus-verdict-title" style="margin-bottom: 10px;">Which model should you choose?</div>
-            <ul style="margin: 0; padding-left: 18px;">{bullets_html}</ul>
-        </div>
-        """)
-
-    # Side-by-side comparison table (main answer)
-    t_c1, t_c2 = st.columns([4, 1.5])
-    with t_c1:
-        st.markdown("#### Side-by-side")
-    with t_c2:
-        diff_only = st.toggle("Differences only", value=False, key="cmp_diff_toggle", help="Hide rows where all compared models have identical values.")
-
-    # Column-per-model Cards Layout (2 to 4 models)
-    models_list = cmp_res["models_data"]
-    n_models = len(models_list)
-
-    # Compute bests for highlighting (cyan/mint badge for best, no red for worst)
-    min_in_cost = min(m["input_price_conv"] for m in models_list)
-    min_out_cost = min(m["output_price_conv"] for m in models_list)
-    min_monthly = min(m["monthly_cost"] for m in models_list)
-    max_context_len = max(m["context_length"] for m in models_list)
-    max_out_tokens = max(m["max_output_tokens"] for m in models_list)
-    max_user_rating = max(m["avg_rating"] for m in models_list)
-
-    all_same_tools = len({m["supports_tool_use"] for m in models_list}) == 1
-    all_same_cot = len({m["supports_reasoning"] for m in models_list}) == 1
-    all_same_vision = len({bool(m.get("supports_vision")) for m in models_list}) == 1
-    all_same_in = len({m["input_price_conv"] for m in models_list}) == 1
-    all_same_out = len({m["output_price_conv"] for m in models_list}) == 1
-    all_same_ctx = len({m["context_length"] for m in models_list}) == 1
-    all_same_max_out = len({m["max_output_tokens"] for m in models_list}) == 1
-    all_same_rate = len({m["avg_rating"] for m in models_list}) == 1
-
-    render_html(_compare_table_html(models_list, sym, diff_only))
-    st.caption("Best value in each row is highlighted in blue. Lower is better for price; higher is better for memory, reply length and rating.")
-
-    # Executive Decision Verdict & Strategic Conclusion
+    # Unified Recommendation & Verdict (single clear summary, zero redundancy)
     m1_data = cmp_res["models_data"][0]
     m2_data = cmp_res["models_data"][1]
     cheapest_name = winners["cheapest"]
@@ -1524,137 +1501,72 @@ def page_compare():
     c1 = m1_data["monthly_cost"]
     c2 = m2_data["monthly_cost"]
     diff = abs(c1 - c2)
-    pct_save = (diff / max(c1, c2, 1e-6)) * 100.0
-    _same_rated = str(intel_winner_name) == str(cheapest_name)
-    intel_line = (
-        (f"it also has the highest verified user rating ({winners['best_rated_val']:.2f}/5)." if _same_rated else
-         f"choose <strong>{html.escape(str(intel_winner_name))}</strong> for highest verified user satisfaction ({winners['best_rated_val']:.2f}/5).")
-        if float(winners.get("best_rated_val") or 0) > 0
-        else "check the Benchmark chart tab below — none of these compared models have verified user reviews yet."
-    )
-
-    if str(ctx_winner_name) == str(cheapest_name):
-        ctx_line = (f"It also has the largest reading memory of this group ({format_context(winners['largest_ctx_val'])} tokens), "
-                    "so it covers long-context codebases too.")
-    else:
-        ctx_line = (f"If your workload involves long-context codebases (over 100k tokens), multi-step reasoning, or autonomous tool execution, prioritize "
-                    f"<strong>{html.escape(str(ctx_winner_name))}</strong> with its {format_context(winners['largest_ctx_val'])} token context buffer.")
     if len(cmp_res["models_data"]) > 2:
-        # Savings vs the most expensive of all selected models (not just the first two)
         _costs = [float(_m["monthly_cost"]) for _m in cmp_res["models_data"]]
         diff = max(_costs) - min(_costs)
         pct_save = (diff / max(max(_costs), 1e-6)) * 100.0
+    else:
+        pct_save = (diff / max(c1, c2, 1e-6)) * 100.0
 
     if diff < 0.005:
-        cost_line = (f"All selected models cost about the same (<span style=\"color: var(--nx-accent); font-weight: 700;\">{sym}{float(winners['cheapest_cost']):,.2f}/mo</span>) "
-                     f"at your projected monthly volume of {est_input_m:,.1f}M input / {est_output_m:,.1f}M output tokens, so choose on memory, rating and benchmarks.")
+        cost_line = f"All selected models cost ~{sym}{float(winners['cheapest_cost']):,.2f}/mo at your volume."
     else:
-        cost_line = (f"Deploying <strong>{html.escape(str(cheapest_name))}</strong> yields an estimated monthly saving (vs the priciest option) of "
-                     f"<span style=\"color: var(--nx-accent); font-weight: 700;\">{sym}{diff:,.2f}</span> ({pct_save:.1f}% spend reduction) "
-                     f"at your projected monthly volume of {est_input_m:,.1f}M input / {est_output_m:,.1f}M output tokens.")
+        cost_line = (
+            f"<strong>{html.escape(str(cheapest_name))}</strong> saves "
+            f"<span style='color:var(--nx-accent);font-weight:700;'>{sym}{diff:,.2f}/mo</span> ({pct_save:.0f}% less)."
+        )
 
     if bench_leader_score > 0 and str(bench_leader_name) != str(cheapest_name):
         perf_line = (
-            f"For maximum capability and verified benchmark accuracy (avg <strong>{bench_leader_score:.1f}%</strong> across shared suites), "
-            f"<strong>{html.escape(str(bench_leader_name))}</strong> leads on performance, while "
-            f"<strong>{html.escape(str(cheapest_name))}</strong> leads on cost efficiency. {ctx_line}"
+            f"<strong>{html.escape(str(bench_leader_name))}</strong> leads on verified benchmarks "
+            f"(avg <strong>{bench_leader_score:.1f}%</strong>)."
         )
     else:
-        perf_line = (
-            f"For latency-sensitive user-facing agents, conversational interfaces, and high-throughput workloads, "
-            f"<strong>{html.escape(str(balanced_winner_name))}</strong> delivers the strongest balance of capabilities and cost. {ctx_line}"
-        )
+        perf_line = f"<strong>{html.escape(str(balanced_winner_name))}</strong> offers the strongest capability-to-cost fit."
 
-    verdict_html = f"""
-    <div class="nexus-verdict-box">
+    rating_line = (
+        f" · Top rated: <strong>{html.escape(str(intel_winner_name))}</strong> (★ {winners['best_rated_val']:.2f}/5)"
+        if float(winners.get("best_rated_val") or 0) > 0
+        else ""
+    )
+
+    render_html(f"""
+    <div class="nexus-verdict-box" style="margin-top: 10px;">
         <div class="nexus-verdict-header">
-            <span class="nexus-verdict-tag">Executive Decision Verdict</span>
-            <span class="nexus-verdict-title">{" vs ".join(html.escape(str(_m["version_name"])) for _m in cmp_res["models_data"])}</span>
+            <span class="nexus-verdict-tag">Which Model Should You Choose?</span>
+            <span class="nexus-verdict-title">Recommended: {html.escape(str(balanced_winner_name))}</span>
         </div>
         <div class="nexus-verdict-body">
-            <p style="margin-bottom: 8px;">
-                <strong>Cost & Throughput Analysis:</strong> {cost_line}
-            </p>
-            <p style="margin-bottom: 8px;">
-                <strong>Capability & Benchmark Recommendation:</strong> {perf_line}
-            </p>
-            <p style="margin-bottom: 0; color: var(--nx-muted); font-size: 0.84rem;">
-                <strong>Balanced Summary:</strong> Choose <strong>{html.escape(str(balanced_winner_name))}</strong> for overall capability-to-cost balance, <strong>{html.escape(str(cheapest_name))}</strong> for lowest cost; {intel_line}
-            </p>
+            <p style="margin-bottom: 6px;"><strong>Performance &amp; Capabilities:</strong> {perf_line} Largest memory: <strong>{html.escape(str(ctx_winner_name))}</strong> ({format_context(winners['largest_ctx_val'])} tokens).</p>
+            <p style="margin-bottom: 0;"><strong>Cost &amp; Value:</strong> {cost_line}{rating_line}</p>
         </div>
     </div>
-    """
-    render_html(verdict_html)
+    """)
 
-    # Secondary detail, one click away
+    # Single Unified Side-by-Side Matrix (Specs + Capabilities + Quality)
+    t_c1, t_c2 = st.columns([4, 1.5])
+    with t_c1:
+        st.markdown("#### Side-by-side Comparison")
+    with t_c2:
+        diff_only = st.toggle("Differences only", value=False, key="cmp_diff_toggle", help="Hide rows where all compared models have identical values.")
+
+    models_list = cmp_res["models_data"]
+    n_models = len(models_list)
+
+    render_html(_compare_table_html(models_list, sym, diff_only))
+    st.caption("Best value in each row is highlighted in blue. Lower is better for price; higher is better for memory, reply length, benchmarks, and rating.")
+
+    # Quick Deep Profile buttons aligned under each compared model
+    prof_cols = st.columns(n_models)
+    for idx, m in enumerate(models_list):
+        with prof_cols[idx]:
+            if st.button(f"Deep Profile: {m['version_name']} →", key=f"cmp_prof_btn_{m['version_id']}_{idx}", width="stretch"):
+                st.session_state.selected_models = m["version_id"]
+                st.switch_page(nav_pages["profile"])
+
+    # Secondary detail (non-redundant: Benchmark Chart & Export Data)
     st.markdown("<div class='nx-spacer'></div>", unsafe_allow_html=True)
-    tab_specs, tab_bench, tab_export = st.tabs(["Detailed spec cards", "Benchmark chart", "Export data"])
-    with tab_specs:
-        card_cols = st.columns(n_models)
-        for idx, m in enumerate(models_list):
-            with card_cols[idx]:
-                in_best = '<span class="nexus-best-badge">Best</span>' if (m["input_price_conv"] == min_in_cost and not all_same_in) else ""
-                out_best = '<span class="nexus-best-badge">Best</span>' if (m["output_price_conv"] == min_out_cost and not all_same_out) else ""
-                monthly_best = '<span class="nexus-best-badge">Best</span>' if (m["monthly_cost"] == min_monthly and len(models_list) > 1) else ""
-                ctx_best = '<span class="nexus-best-badge">Best</span>' if (m["context_length"] == max_context_len and not all_same_ctx) else ""
-                max_out_best = '<span class="nexus-best-badge">Best</span>' if (m["max_output_tokens"] == max_out_tokens and not all_same_max_out) else ""
-                rate_best = '<span class="nexus-best-badge">Best</span>' if (m["avg_rating"] == max_user_rating and not all_same_rate and m["avg_rating"] > 0) else ""
-
-                tools_val = "✓ Supported" if m["supports_tool_use"] else "✕ No"
-                cot_val = "✓ Supported" if m["supports_reasoning"] else "✕ No"
-                vision_val = "✓ Supported" if m.get("supports_vision") else "✕ Text Only"
-
-                pricing_rows = ""
-                if not (diff_only and all_same_in):
-                    pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Cost for every 1M tokens (~750,000 words) you send to the AI.">Input / 1M:</span><span class="nexus-compare-val">{sym}{m["input_price_conv"]:.3f}{in_best}</span></div>'
-                if not (diff_only and all_same_out):
-                    pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Cost for every 1M tokens (~750,000 words) the AI writes back.">Output / 1M:</span><span class="nexus-compare-val">{sym}{m["output_price_conv"]:.3f}{out_best}</span></div>'
-                pricing_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Estimated monthly bill based on the volume sliders above.">Est. Spend:</span><span class="nexus-compare-val" style="color: var(--nx-accent);">{sym}{m["monthly_cost"]:,.2f}/mo{monthly_best}</span></div>'
-
-                context_rows = ""
-                if not (diff_only and all_same_ctx):
-                    context_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Context Window: maximum text the AI can read in one conversation.">Reading Memory:</span><span class="nexus-compare-val">{format_context(m["context_length"])}{ctx_best}</span></div>'
-                if not (diff_only and all_same_max_out):
-                    context_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Maximum length of a single AI reply in tokens.">Max Reply Length:</span><span class="nexus-compare-val">{format_context(m["max_output_tokens"])}{max_out_best}</span></div>'
-
-                cap_rows = ""
-                if not (diff_only and all_same_rate):
-                    rev_cnt = int(m.get("review_count") or 0)
-                    rating_str = f"★ {m['avg_rating']:.2f} ({rev_cnt})" if m['avg_rating'] > 0 else "No reviews yet"
-                    cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Verified community user rating out of 5 stars.">Rating:</span><span class="nexus-compare-val">{rating_str}{rate_best}</span></div>'
-                if not (diff_only and all_same_tools):
-                    cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Can connect to external APIs, search tools, or code runners.">Tool Calling:</span><span class="nexus-compare-val">{tools_val}</span></div>'
-                if not (diff_only and all_same_cot):
-                    cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Built for step-by-step logical, math, and complex problem solving.">Reasoning:</span><span class="nexus-compare-val">{cot_val}</span></div>'
-                if not (diff_only and all_same_vision):
-                    cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Can read and analyze uploaded images, screenshots, or charts.">Vision / Multimodal:</span><span class="nexus-compare-val">{vision_val}</span></div>'
-                coding_val = "✓ Supported" if (m["supports_tool_use"] or m["supports_reasoning"] or "code" in str(m.get("version_name") or "").lower() or "coder" in str(m.get("version_name") or "").lower()) else "General"
-                cap_rows += f'<div class="nexus-compare-row"><span class="nexus-compare-label nexus-term" data-tooltip="Suitability for programming, debugging, and code generation.">Coding Support:</span><span class="nexus-compare-val">{coding_val}</span></div>'
-
-                lims = m.get("limitations") or []
-                lim_block = (
-                    f'<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,0.08);font-size:0.76rem;color:var(--nx-amber);">'
-                    f'<strong>Limitations:</strong> {html.escape("; ".join(str(x) for x in lims[:2]))}</div>'
-                ) if lims else ""
-
-                render_html(f"""
-                <div class="nexus-compare-card">
-                    <div class="nexus-compare-header">
-                        <div style="display:flex;align-items:center;gap:10px;">{logo_img(str(m['provider_name']), 24)}<div class="nexus-compare-title">{html.escape(str(m['version_name']))}</div></div>
-                        <div class="nexus-compare-meta">{html.escape(str(m['provider_name']))} · ISO {html.escape(str(m['headquarters_country']))} · {html.escape(str(m.get('input_modalities') or 'text')).upper()}</div>
-                    </div>
-                    <div class="nexus-compare-section-title">Pricing & Spend</div>
-                    {pricing_rows}
-                    <div class="nexus-compare-section-title">Memory & Output</div>
-                    {context_rows}
-                    <div class="nexus-compare-section-title">Quality & Architecture</div>
-                    {cap_rows}
-                    {lim_block}
-                </div>
-                """)
-                if st.button("Deep Profile →", key=f"cmp_prof_btn_{m['version_id']}_{idx}", width="stretch"):
-                    st.session_state.selected_models = m["version_id"]
-                    st.switch_page(nav_pages["profile"])
+    tab_bench, tab_export = st.tabs(["Benchmark Chart", "Export Data"])
 
 
     with tab_bench:

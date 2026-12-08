@@ -408,6 +408,22 @@ def compare_models(
         if inc_cnt > 0:
             lims.append(f"{inc_cnt} logged incident(s)")
 
+        raw_caps = m.get("capabilities")
+        if raw_caps is None and hasattr(BackendService, "get_model_capabilities"):
+            raw_caps = BackendService.get_model_capabilities(vid)
+        cap_names = sorted({
+            str(c.get("name") if isinstance(c, dict) else c or "").strip()
+            for c in (raw_caps or [])
+            if str(c.get("name") if isinstance(c, dict) else c or "").strip()
+        })
+        if not cap_names:
+            if m.get("supports_tool_use"):
+                cap_names.append("Tool Calling")
+            if m.get("supports_reasoning"):
+                cap_names.append("Reasoning")
+            if "image" in in_mod.lower():
+                cap_names.append("Vision")
+
         models_data.append({
             "version_id": vid,
             "version_name": m.get("version_name", f"Model {vid}"),
@@ -429,6 +445,7 @@ def compare_models(
             "supports_tool_use": bool(m.get("supports_tool_use")),
             "supports_reasoning": bool(m.get("supports_reasoning")),
             "supports_vision": "image" in in_mod.lower(),
+            "capabilities": cap_names,
             "monthly_cost": monthly_cost,
             "limitations": lims,
         })
@@ -547,6 +564,9 @@ def compare_models(
     winners["bench_leader"] = bench_leader_name
     winners["bench_leader_score"] = bench_leader_score
     winners["balanced_winner"] = balanced_winner_name
+
+    for m in models_data:
+        m["avg_benchmark"] = round(avg_bench_by_model.get(m["version_name"], 0.0), 1)
 
     # Transparent "Which Model Should You Choose?" guidance
     choice_guidance: List[str] = []
